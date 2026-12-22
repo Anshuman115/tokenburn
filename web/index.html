@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tokenburn</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 14V9h3v5zM6.500 14V2h3v12zM11 14V6h3v8z' fill='%23d9572b'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>tokenburn</h1>
+  <div class="figures" role="radiogroup" aria-label="Measure" id="figures"></div>
+  <div class="top-actions">
+    <button class="quiet" id="refresh" title="Read new log entries"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.500 8A5.500 5.500 0 1 1 11.700 3.900M13.500 1.500V4.500H10.500"/></svg><span id="age" aria-live="polite">Loading</span></button>
+    <button class="quiet" id="theme" aria-label="Switch light or dark"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.500"/><path d="M8 2.500a5.500 5.500 0 0 1 0 11z" class="solid"/></svg></button>
+  </div>
+</header>
+
+<nav class="controls" aria-label="Filters">
+  <div class="seg" id="presets" role="group" aria-label="Time range"></div>
+  <div class="dates">
+    <input type="date" id="from" aria-label="From"><span aria-hidden="true">–</span><input type="date" id="to" aria-label="To">
+  </div>
+  <div class="seg" id="buckets" role="group" aria-label="Bar size"></div>
+  <div class="chips" id="chips"></div>
+</nav>
+
+<main id="main">
+  <section aria-labelledby="h-time">
+    <div class="head">
+      <h2 id="h-time">Over time</h2>
+      <div class="legend" id="legend"></div>
+      <div class="seg" id="split" role="group" aria-label="Color by"></div>
+    </div>
+    <div id="timeline" class="chart"></div>
+    <div id="overview" class="chart"></div>
+  </section>
+
+  <section aria-labelledby="h-flow">
+    <div class="head"><h2 id="h-flow">Where it went</h2></div>
+    <div id="flow" class="chart"></div>
+  </section>
+
+  <div class="pair">
+    <section aria-labelledby="h-when">
+      <div class="head"><h2 id="h-when">When you burn</h2></div>
+      <div id="heat" class="chart"></div>
+    </section>
+    <section aria-labelledby="h-mix">
+      <div class="head"><h2 id="h-mix">Token type: volume against cost</h2></div>
+      <div id="mix" class="chart"></div>
+    </section>
+  </div>
+
+  <section aria-labelledby="h-sessions">
+    <div class="head">
+      <h2 id="h-sessions">Sessions</h2>
+      <input type="search" id="q" placeholder="Find a session or repo" aria-label="Find a session or repo">
+    </div>
+    <div id="sessions"></div>
+  </section>
+</main>
+
+<div id="picker" popover aria-label="Choose values"></div>
+<div id="tip" role="status"></div>
+</body>
+</html>
