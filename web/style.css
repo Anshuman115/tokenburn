@@ -96,6 +96,7 @@ section { min-width: 0; }
 .pair { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--space-8) var(--space-12); }
 .none { padding-block: var(--space-6); color: var(--color-ink-2); }
 .none .link { color: var(--color-ink); }
+.unpriced { padding-top: var(--space-2); color: var(--color-ink-2); }
 
 .legend { display: flex; flex-wrap: wrap; gap: 2px; }
 .legend button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding-inline: var(--space-2); border-radius: var(--radius); }

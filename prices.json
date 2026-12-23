@@ -316,7 +316,8 @@
   "gpt-5.4-2026-03-05": {
    "input": 2.5,
    "output": 15.0,
-   "read": 0.25
+   "read": 0.25,
+   "long_over": 272000
   },
   "gpt-5.4-mini": {
    "input": 0.75,
@@ -347,7 +348,8 @@
   "gpt-5.5-2026-04-23": {
    "input": 5.0,
    "output": 30.0,
-   "read": 0.5
+   "read": 0.5,
+   "long_over": 272000
   },
   "gpt-5.5-cyber": {
    "input": 12.5,

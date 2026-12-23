@@ -32,7 +32,7 @@ export function decode(raw) {
     }
   });
   const cube = { n, t, v, tok, usd, col, ids, names, titles: raw.titles, generated: raw.generated,
-    bucketMs: raw.bucketMs, start: startOf(Math.min(...t), "day"), rank: {} };
+    bucketMs: raw.bucketMs, start: startOf(n ? t[0] : Date.now(), "day"), rank: {} };
   const all = Array.from({ length: n }, (_, i) => i);
   for (const d of FLOW) cube.rank[d] = new Map(group(cube, all, d, "cost").map(([id], i) => [id, i]));
   return cube;

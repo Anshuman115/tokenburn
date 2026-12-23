@@ -176,13 +176,12 @@ export function overview(el, { cube, rows, metric, from, to, end, onRange }) {
     if (part === "from") a = Math.min(edge(m), edge(z - 1));
     else if (part === "to") z = Math.max(after(m), after(a));
     else if (part === "window") {
-      const span = was[1] - was[0];
-      a = edge(Math.max(cube.start, Math.min(end - span, was[0] + m - origin)) + DAY / 2);
-      z = Math.min(startOfNext(a + span), next(list.at(-1), "day"));
+      const first = Math.min(0, Math.ceil((cube.start - was[0]) / DAY)), last = Math.max(0, Math.floor((end - was[1]) / DAY));
+      const days = Math.max(first, Math.min(last, Math.round((m - origin) / DAY)));
+      [a, z] = was.map((v) => { const d = new Date(v); return d.setDate(d.getDate() + days); });
     } else [a, z] = [edge(Math.min(origin, m)), after(Math.max(origin, m))];
     paint();
   };
-  const startOfNext = (v) => (v >= end ? next(list.at(-1), "day") : edge(v + DAY / 2));
   root.onpointerup = () => {
     if (!part) return;
     const plain = part === "new" && a === was[0] && z === was[1];

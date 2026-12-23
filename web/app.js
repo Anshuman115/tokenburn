@@ -100,6 +100,11 @@ function render() {
       ranked(cube, rows, d, metric, d === split ? slot : () => 8, 5, filters)}</div>`).join("")}</div>`;
   } else {
     flow($("flow"), { ...view, onToggle: toggle, onPick: openPicker });
+    const free = metric === "cost" ? rows.filter((i) => !cube.v.cost[i] && cube.v.tokens[i]) : [];
+    if (free.length) {
+      const models = group(cube, free, "model", "tokens").map(([id]) => cube.names.model[id]);
+      $("flow").insertAdjacentHTML("beforeend", `<p class="unpriced" title="${esc(models.join(", "))}">${format.tokens(sum(free, cube.v.tokens))} tokens are not shown because their models are free or have no known price. <button class="link" data-metric="tokens">Show tokens</button></p>`);
+    }
   }
   heat($("heat"), { ...view, onCell: pickTime });
   mix($("mix"), view);
@@ -108,7 +113,8 @@ function render() {
 
 function figures() {
   const { cube, rows, from, to, filters } = view;
-  const shift = Math.ceil((to - from) / DAY) * DAY, before = select(cube, filters, from - shift, to - shift);
+  // A day is 25 hours long when the clocks go back.
+  const shift = Math.ceil((to - from) / DAY - 0.05) * DAY, before = select(cube, filters, from - shift, to - shift);
   const comparable = from - shift >= cube.start;
   $("figures").innerHTML = Object.entries(METRICS).map(([m, label]) => {
     const now = sum(rows, cube.v[m]), was = sum(before, cube.v[m]), change = was ? (now - was) / was : 0;
@@ -169,15 +175,16 @@ function sessionList() {
   for (const i of rows) {
     const id = cube.col.session[i];
     let s = map.get(id);
-    if (!s) map.set(id, s = { id, rows: [], cost: 0, tokens: 0, requests: 0, last: 0, repo: cube.names.repo[cube.col.repo[i]], cli: cube.names.cli[cube.col.cli[i]] });
+    if (!s) map.set(id, s = { id, rows: [], cost: 0, tokens: 0, requests: 0, last: 0, repos: new Set(), cli: cube.names.cli[cube.col.cli[i]] });
     s.rows.push(i);
+    s.repos.add(cube.names.repo[cube.col.repo[i]]);
     for (const m of Object.keys(METRICS)) s[m] += cube.v[m][i];
     s.last = Math.max(s.last, cube.t[i]);
   }
   const q = query.toLowerCase(), key = sort.key === "metric" ? state.metric : sort.key;
   const value = key === "title" ? (s) => cube.titles[s.id].toLowerCase() : (s) => s[key];
   return [...map.values()]
-    .filter((s) => !q || cube.titles[s.id].toLowerCase().includes(q) || s.repo.toLowerCase().includes(q))
+    .filter((s) => !q || cube.titles[s.id].toLowerCase().includes(q) || [...s.repos].some((r) => r.toLowerCase().includes(q)))
     .sort((a, b) => (value(a) < value(b) ? -1 : value(a) > value(b) ? 1 : 0) * (sort.down ? -1 : 1));
 }
 
@@ -190,7 +197,7 @@ function sessions() {
     <thead><tr>${head("title", `${list.length} ${list.length === 1 ? "session" : "sessions"}`)}<th class="wide">Activity in range</th>${head("cost", "Cost", "num")}${head("tokens", "Tokens", "num")}${head("requests", "Requests", "num wide")}${head("last", "Last used", "num wide")}</tr></thead>
     <tbody>${list.slice(0, shown).map((s) => {
       const path = cube.names.session[s.id], open = opened === path;
-      return `<tr class="row"><td><button class="title" data-open="${esc(path)}" aria-expanded="${open}"><span>${esc(cube.titles[s.id])}</span><small>${esc(s.repo)}, ${s.cli}</small></button></td>
+      return `<tr class="row"><td><button class="title" data-open="${esc(path)}" aria-expanded="${open}"><span>${esc(cube.titles[s.id])}</span><small>${esc([...s.repos].join(", "))}, ${s.cli}</small></button></td>
         <td class="wide">${strip(cube, s.rows, metric, split, slot, from, to)}</td><td class="num">${format.cost(s.cost)}</td><td class="num">${format.tokens(s.tokens)}</td><td class="num wide">${format.requests(s.requests)}</td><td class="num wide">${momentText(s.last)}</td></tr>${open ? detail(s, path) : ""}`;
     }).join("")}</tbody></table>${list.length > shown ? `<button class="more" data-more>Show ${Math.min(40, list.length - shown)} more</button>` : ""}`;
 }
@@ -202,7 +209,7 @@ function detail(s, path) {
   const cached = sum(s.rows, cube.tok[2]);
   return `<tr class="detail"><td colspan="6"><div class="detail-body">${list("account")}${list("model")}
     <div><h3>Span</h3><p>${momentText(Math.min(...times))} to ${momentText(Math.max(...times) + cube.bucketMs)}</p><p>${percent(cached, s.tokens)} of tokens read from cache</p>
-    <p class="actions"><button class="solid" data-dim="session" data-name="${esc(path)}">${only ? "Show all sessions" : "Show only this session"}</button><button class="link" data-copy="${esc(path)}">Copy log path</button></p></div></div></td></tr>`;
+    <p class="actions"><button class="solid" data-dim="session" data-name="${esc(path)}">${only ? "Show all sessions" : "Show only this session"}</button><button class="link" data-copy="${esc(path)}">${path.includes("/") ? "Copy log path" : "Copy session ID"}</button></p></div></div></td></tr>`;
 }
 
 // ---------- value picker ----------
