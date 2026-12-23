@@ -20,7 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 DATA = HERE / "data"
 CACHE = DATA / "files.pickle"
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 HOME = Path.home()
 OMP = HOME / ".omp/agent"
 BUCKET = 1800  # Half an hour: the largest bucket that lines up with local midnight in IST.
@@ -152,8 +152,9 @@ def parse_codex(path):
                     continue
                 previous = total
                 read, write = u.get("cached_input_tokens", 0), u.get("cache_write_input_tokens", 0)
+                # Subagents replay the parent's counts under new timestamps, so the counts themselves are the key.
                 out["rows"].append((
-                    (d["timestamp"], total["total_tokens"]), pos, epoch(d["timestamp"]), "openai-codex", model, None,
+                    (*sorted(total.items()), *sorted(u.items())), pos, epoch(d["timestamp"]), "openai-codex", model, None,
                     [max(u["input_tokens"] - read - write, 0), u["output_tokens"], read, write], None, 0))
     return out
 
@@ -290,6 +291,8 @@ def price(prices, model, tokens, hour_writes):
     if not p:
         return [0, 0, 0, 0]
     inp, out, read, write = tokens
+    if inp + read + write > p.get("long_over", float("inf")):  # OpenAI charges long prompts 2x input and 1.5x output.
+        inp, out, read, write, hour_writes = 2 * inp, 1.5 * out, 2 * read, 2 * write, 2 * hour_writes
     return [inp * p["input"] / 1e6, out * p["output"] / 1e6, read * p["read"] / 1e6,
             ((write - hour_writes) * p.get("write", p["input"]) + hour_writes * p.get("write_1h", p["input"])) / 1e6]
 
@@ -312,6 +315,8 @@ def collect():
     accounts, login = Accounts(omp.values()), claude_login()
     prices = json.loads((HERE / "prices.json").read_text())["models"]
 
+    # Log names start with the session's start time, so the session that made a request comes before its forks.
+    files.sort(key=lambda f: (os.path.basename(omp_root(f[1], omp)[0] if f[0] == "omp" else f[1]), f[1]))
     names = {}
     unique = {}  # Forked sessions copy history: count each request once.
     for cli, path, parsed in files:
@@ -329,9 +334,15 @@ def collect():
             key, _, when, provider, model, _, tokens, cost, hour_writes = row
             old = unique.get((cli, key))
             if cli == "omp":
-                if old and old[3] != UNKNOWN:
-                    continue
                 account = accounts.omp(row, chain)
+                # omp logs $0 while it has no price for a new model, and misses the long-prompt rate on some.
+                prompt = tokens[0] + tokens[2] + tokens[3]
+                if not any(cost) or prompt > prices.get(model, {}).get("long_over", float("inf")):
+                    cost = max(cost, price(prices, model, tokens, hour_writes), key=sum)
+                if old:  # Copies can differ: some carry the cost or the account and others do not.
+                    account = account if old[3] == UNKNOWN else old[3]
+                    unique[(cli, key)] = (*old[:3], account, *old[4:8], max(old[8], cost, key=sum))
+                    continue
             else:
                 if old and old[7][1] >= tokens[1]:  # Claude Code logs partial counts first.
                     continue

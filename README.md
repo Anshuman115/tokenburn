@@ -19,7 +19,7 @@ Needs Python 3.14 or later. There is nothing to install.
 ## Where the numbers come from
 
 - `collect.py` reads the session logs in `~/.omp/agent/sessions`, `~/.claude/projects` and `~/.codex`. Requests copied into forked sessions count once.
-- Cost is what the tokens would cost at API prices. It is not your subscription bill. omp records its own cost; Claude Code and Codex use `prices.json`. Models with no price count as $0.
+- Cost is what the tokens would cost at API prices. It is not your subscription bill. omp records its own cost; Claude Code, Codex and omp requests logged without a cost use `prices.json`. OpenAI prompts over 272,000 tokens use its long-prompt rate. Models with no price count as $0.
 - omp accounts come from the credential id on each request, then from the session's account marker.
 - Codex accounts come from the account id in newer logs. Older logs have none and show as `unknown account`.
 - Claude Code logs do not name the account per request, so all of its use goes to the current Claude Code login.

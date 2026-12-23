@@ -310,7 +310,8 @@
   "gpt-5.4": {
    "input": 2.5,
    "output": 15.0,
-   "read": 0.25
+   "read": 0.25,
+   "long_over": 272000
   },
   "gpt-5.4-2026-03-05": {
    "input": 2.5,
@@ -340,7 +341,8 @@
   "gpt-5.5": {
    "input": 5.0,
    "output": 30.0,
-   "read": 0.5
+   "read": 0.5,
+   "long_over": 272000
   },
   "gpt-5.5-2026-04-23": {
    "input": 5.0,
@@ -373,25 +375,29 @@
    "input": 0.2,
    "output": 1.2,
    "read": 0.02,
-   "write": 0.25
+   "write": 0.25,
+   "long_over": 272000
   },
   "gpt-5.6-sol": {
    "input": 5.0,
    "output": 30.0,
    "read": 0.5,
-   "write": 6.25
+   "write": 6.25,
+   "long_over": 272000
   },
   "gpt-5.6-terra": {
    "input": 2.0,
    "output": 12.0,
    "read": 0.2,
-   "write": 2.5
+   "write": 2.5,
+   "long_over": 272000
   },
   "gpt-6-astra": {
    "input": 10.0,
    "output": 50.0,
    "read": 1.0,
-   "write": 12.5
+   "write": 12.5,
+   "long_over": 272000
   },
   "gpt-6-astra-healthcare": {
    "input": 10.0,
@@ -413,7 +419,8 @@
    "input": 0.1,
    "output": 0.5,
    "read": 0.01,
-   "write": 0.125
+   "write": 0.125,
+   "long_over": 272000
   },
   "gpt-6-luna-healthcare": {
    "input": 0.1,
@@ -431,13 +438,15 @@
    "input": 2.0,
    "output": 10.0,
    "read": 0.2,
-   "write": 2.5
+   "write": 2.5,
+   "long_over": 272000
   },
   "gpt-6.1-sol": {
    "input": 2.0,
    "output": 10.0,
    "read": 0.1,
-   "write": 2.5
+   "write": 2.5,
+   "long_over": 272000
   },
   "gpt-6.1-sol-healthcare": {
    "input": 2.0,
@@ -448,7 +457,8 @@
    "input": 1.0,
    "output": 5.0,
    "read": 0.05,
-   "write": 1.25
+   "write": 1.25,
+   "long_over": 272000
   },
   "gpt-6.1-terra-healthcare": {
    "input": 1.0,
@@ -460,7 +470,8 @@
    "input": 8.0,
    "output": 40.0,
    "read": 0.4,
-   "write": 10.0
+   "write": 10.0,
+   "long_over": 272000
   },
   "gpt-6.2-astra-healthcare": {
    "input": 8.0,
@@ -484,7 +495,8 @@
    "input": 2.0,
    "output": 10.0,
    "read": 0.1,
-   "write": 2.5
+   "write": 2.5,
+   "long_over": 272000
   },
   "gpt-6.2-sol-healthcare": {
    "input": 2.0,
@@ -496,7 +508,8 @@
    "input": 8.0,
    "output": 40.0,
    "read": 0.4,
-   "write": 10.0
+   "write": 10.0,
+   "long_over": 272000
   },
   "gpt-6.3-astra-healthcare": {
    "input": 8.0,
