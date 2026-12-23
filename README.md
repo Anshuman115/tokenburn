@@ -2,14 +2,14 @@
 
 See what your AI coding tools use, what it would cost, and how much of each plan is left. For every account, not only for every tool.
 
-- **Dashboard:** tokens and cost by tool, provider, account, model, repo, session and time.
-- **Mac menu bar app:** limits, next resets and saved resets for each account, with the cost so far today.
+- **Dashboard:** tokens and cost by harness, provider, account, model, repo, session and time.
+- **Mac menu bar app:** limits, next resets and saved resets for each account, grouped by provider, with the cost so far today.
 
 It reads the logs your tools already write. There is no sign-up and no telemetry. [How it compares](docs/comparison.md) with ten popular projects.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.jpg">
-  <img src="docs/dashboard-light.jpg" alt="The dashboard: a list of repos with their cost, a curve of the last 30 days, models, accounts with what is left of each limit, and time of day">
+  <img src="docs/dashboard-light.jpg" alt="The dashboard: a list of repos with their cost, a curve of the last 30 days, models, accounts under their provider with what is left of each limit, and time of day">
 </picture>
 
 <picture>
@@ -78,7 +78,7 @@ python3 status.py --on openrouter
 
 ## Using the dashboard
 
-- The list on the left shows repos. Click its heading to list models, accounts, tools or providers instead.
+- The list on the left shows repos. Click its heading to list models, accounts, harnesses or providers instead.
 - Click anything to see only that: a repo, a model, an account, an hour, a weekday. Click it again to undo.
 - Drag across the curve to zoom in, or click a point to open that day.
 - **Sessions** lists the sessions behind the numbers. Click one to see it alone.

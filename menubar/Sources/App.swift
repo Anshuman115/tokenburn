@@ -92,7 +92,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             let panels = VStack(alignment: .leading, spacing: 0) {
                 bar.padding(14)
                 HStack(alignment: .top, spacing: 16) {
-                    ForEach([nil, "today", "0"], id: \.self) { Panel(feed: self.feed, open: $0) }
+                    ForEach([nil, "Claude 1", "today"], id: \.self) { Panel(feed: self.feed, open: $0) }
                 }
             }
             draw(panels, look, to: "\(path)-\(name).png")

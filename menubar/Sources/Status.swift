@@ -28,6 +28,12 @@ struct Status: Decodable, Sendable {
         var name: String { account.isEmpty ? provider : String(account.prefix { $0 != "@" }) }
         var lowest: Double? { windows.compactMap(\.left).min() }
         var id: String { "\(provider)|\(account)" }
+        /// The two limits worth a place on the closed line: the first two, unless another one has less left.
+        var main: [Window] {
+            guard windows.count > 2, let least = windows.indices.filter({ windows[$0].left != nil }).min(by: { windows[$0].left! < windows[$1].left! }),
+                  least > 1 else { return Array(windows.prefix(2)) }
+            return [windows[0], windows[least]]
+        }
     }
 
     struct Named: Decodable, Sendable {
@@ -49,8 +55,23 @@ struct Status: Decodable, Sendable {
     /// What cost the most today.
     let repos: [Named]
     let models: [Named]
+    /// Today's cost of every provider, highest first.
+    let providers: [Named]
     let accounts: [Account]
     let problems: [Problem]
+
+    /// Every provider with limits. The one that cost the most today comes first.
+    var groups: [(name: String, cost: Double?, accounts: [Account])] {
+        let costs = Dictionary(uniqueKeysWithValues: providers.map { ($0.name, $0.cost) })
+        return Dictionary(grouping: accounts, by: \.provider)
+            .map { ($0.key, costs[$0.key] ?? ($0.value.contains { $0.todayCost != nil } ? 0 : nil), $0.value) }
+            .sorted { ($0.1 ?? 0, $1.0) > ($1.1 ?? 0, $0.0) }
+    }
+
+    /// Providers used today whose limits are not checked.
+    var unchecked: [Named] {
+        providers.filter { provider in provider.cost > 0 && !accounts.contains { $0.provider == provider.name } }
+    }
 
     /// Lowest first. A budget with no fixed length is not a subscription running out, so it is left out.
     var tightest: [Double] {

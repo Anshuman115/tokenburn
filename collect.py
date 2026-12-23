@@ -15,7 +15,7 @@ from multiprocessing import Pool
 from pathlib import Path
 
 import prices
-from common import DATA, HOME, database, folder, save
+from common import DATA, HOME, database, folder, provider_name, save
 from readers import READERS, omp
 
 CACHE = DATA / "files.pickle"
@@ -150,7 +150,7 @@ class Accounts:
         if (provider, cid) in self.by_id:
             return self.by_id[(provider, cid)]
         if provider not in self.first_seen:
-            return f"{provider} key"
+            return "API key"
         pin = self.pinned(chain[0], provider, pos)
         if pin is None:
             above = {h for pins in chain[1:] for _, h in pins.get(provider, [])}
@@ -287,8 +287,8 @@ def collect():
     requests, names = count_requests(files)
 
     cube = defaultdict(lambda: [0] * 9)
-    for when, *key, tokens, cost in requests:
-        cell = cube[(int(when // BUCKET), *key)]
+    for when, cli, provider, *key, tokens, cost in requests:
+        cell = cube[(int(when // BUCKET), cli, provider_name(provider), *key)]
         cell[0] += 1
         for i in range(4):
             cell[1 + i] += tokens[i]

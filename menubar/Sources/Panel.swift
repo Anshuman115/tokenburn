@@ -24,8 +24,14 @@ enum Format {
     }
 }
 
-/// The colors the dashboard uses, in the same order.
-private let palette: [Color] = [.blue, .orange, .green, .purple, .yellow, .pink, .teal]
+/// Each provider keeps its color, and every account in it has the same one.
+private func color(_ provider: String, _ place: Int) -> Color {
+    switch provider {
+    case "Claude": .orange
+    case "Codex": .green
+    default: [.blue, .purple, .pink, .teal, .yellow][place % 5]
+    }
+}
 
 /// The system red is too dark on dark glass.
 private let warning = Color(nsColor: NSColor(name: nil) { look in
@@ -34,7 +40,7 @@ private let warning = Color(nsColor: NSColor(name: nil) { look in
 
 private func percent(_ left: Double) -> String { "\(Int((left * 100).rounded()))%" }
 
-/// Everything is one line until it is clicked. Only one line is open at a time, so the panel stays short.
+/// The total, then one card for each provider with its accounts inside. An account opens in place when it is clicked.
 struct Panel: View {
     let feed: Feed
     var now = Date.now
@@ -43,14 +49,16 @@ struct Panel: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
             if let status = feed.status {
-                line("today") { TodayLine(status: status) } more: { TodayMore(status: status) }
+                Opening(id: "today", open: $open) { TodayLine(status: status) } more: { TodayMore(status: status) }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
                 // A menu taller than the screen cannot be used, so a long list scrolls.
                 if status.accounts.count > 8 {
-                    ScrollView { accounts(status) }.frame(height: 480)
+                    ScrollView { providers(status) }.frame(height: 480)
                 } else {
-                    accounts(status)
+                    providers(status)
                 }
                 if status.accounts.isEmpty { Note(text: "Choose the subscriptions to check in Settings.", icon: "gearshape") }
                 ForEach(status.problems, id: \.name) { Note(text: "\($0.name): \($0.text)") }
@@ -61,43 +69,35 @@ struct Panel: View {
             footer
         }
         .padding(10)
-        .frame(width: 320)
+        .frame(width: 340)
     }
 
-    private func accounts(_ status: Status) -> some View {
-        VStack(spacing: 4) {
-            ForEach(Array(status.accounts.enumerated()), id: \.offset) { index, account in
-                line("\(index)") {
-                    AccountLine(account: account, now: now, color: palette[index % palette.count])
-                } more: {
-                    AccountMore(account: account, now: now, color: palette[index % palette.count])
+    private func providers(_ status: Status) -> some View {
+        VStack(spacing: 8) {
+            ForEach(Array(status.groups.enumerated()), id: \.offset) { place, group in
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(group.name).font(.system(size: 13, weight: .semibold))
+                        Spacer()
+                        if let cost = group.cost {
+                            Text(Format.dollars(cost)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                                .help("Burned today, at API prices")
+                        }
+                    }
+                    ForEach(Array(group.accounts.enumerated()), id: \.offset) { index, account in
+                        Opening(id: "\(group.name) \(index)", open: $open) {
+                            AccountLine(account: account, now: now, color: color(group.name, place))
+                        } more: {
+                            AccountMore(account: account, now: now, color: color(group.name, place))
+                        }
+                    }
                 }
+                .modifier(Card())
+            }
+            if !status.unchecked.isEmpty {
+                Facts(title: "Also used today", rows: status.unchecked.map { ($0.name, Format.dollars($0.cost)) }).modifier(Card())
             }
         }
-    }
-
-    private func line(_ id: String, @ViewBuilder _ short: () -> some View, @ViewBuilder more: () -> some View) -> some View {
-        let isOpen = open == id
-        return VStack(alignment: .leading, spacing: 12) {
-            Button {
-                withAnimation(.snappy(duration: 0.25)) { open = isOpen ? nil : id }
-            } label: {
-                HStack(spacing: 10) {
-                    short()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.tertiary)
-                        .rotationEffect(.degrees(isOpen ? 90 : 0))
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(isOpen ? "Shows less" : "Shows more")
-            if isOpen { more().transition(.opacity) }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .modifier(Glass(on: isOpen))
     }
 
     private var footer: some View {
@@ -141,19 +141,44 @@ struct Panel: View {
     }
 }
 
-/// The open line sits on its own piece of glass. Macs older than macOS 26 get the plain material.
-private struct Glass: ViewModifier {
-    let on: Bool
+/// A line that shows more below itself when it is clicked. Only one is open at a time, so the panel stays short.
+private struct Opening<Short: View, More: View>: View {
+    let id: String
+    @Binding var open: String?
+    @ViewBuilder let short: Short
+    @ViewBuilder let more: More
 
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                withAnimation(.snappy(duration: 0.25)) { open = open == id ? nil : id }
+            } label: {
+                HStack(spacing: 8) {
+                    short
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(open == id ? 90 : 0))
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(open == id ? "Shows less" : "Shows more")
+            if open == id { more.transition(.opacity) }
+        }
+    }
+}
+
+/// A piece of glass. Macs older than macOS 26 get the plain material.
+private struct Card: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        if !on {
-            content
-        } else if #available(macOS 26, *) {
+        let inside = content.padding(.horizontal, 12).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading)
+        if #available(macOS 26, *) {
             // Behind the content, because glass recolors whatever it is put on.
-            content.background { Color.clear.glassEffect(.regular, in: shape) }
+            inside.background { Color.clear.glassEffect(.regular, in: shape) }
         } else {
-            content.background(.regularMaterial, in: shape).overlay(shape.strokeBorder(.white.opacity(0.15)))
+            inside.background(.regularMaterial, in: shape).overlay(shape.strokeBorder(.white.opacity(0.15)))
         }
     }
 }
@@ -164,12 +189,32 @@ private struct TodayLine: View {
     let status: Status
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(Format.dollars(status.todayCost)).font(.system(size: 32, weight: .semibold)).tracking(-0.8)
-            Text("burned today").font(.system(size: 12)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(Format.dollars(status.todayCost)).font(.system(size: 30, weight: .semibold)).tracking(-0.8)
+                Text("today").foregroundStyle(.secondary)
+                Spacer()
+                Text(Format.dollars(status.hourCost)).fontWeight(.semibold)
+                Text("last hour").foregroundStyle(.secondary)
+            }
+            .font(.system(size: 12))
+            .monospacedDigit()
+            Chart(Array(status.hours.enumerated()), id: \.offset) { hour, cost in
+                AreaMark(x: .value("Hour", hour), y: .value("Cost", cost))
+                    .foregroundStyle(.linearGradient(colors: [.blue.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom))
+                    .interpolationMethod(.monotone)
+                LineMark(x: .value("Hour", hour), y: .value("Cost", cost))
+                    .foregroundStyle(.blue)
+                    .interpolationMethod(.monotone)
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+            }
+            .chartXScale(domain: 0...23)
+            .chartXAxis(.hidden)
+            .chartYAxis(.hidden)
+            .frame(height: 36)
+            .help("The last 24 hours")
+            .accessibilityLabel("Cost for each of the last 24 hours")
         }
-        .monospacedDigit()
-        Spacer()
     }
 }
 
@@ -178,31 +223,7 @@ private struct TodayMore: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(spacing: 4) {
-                Chart(Array(status.hours.enumerated()), id: \.offset) { hour, cost in
-                    AreaMark(x: .value("Hour", hour), y: .value("Cost", cost))
-                        .foregroundStyle(.linearGradient(colors: [.blue.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom))
-                        .interpolationMethod(.monotone)
-                    LineMark(x: .value("Hour", hour), y: .value("Cost", cost))
-                        .foregroundStyle(.blue)
-                        .interpolationMethod(.monotone)
-                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
-                }
-                .chartXScale(domain: 0...23)
-                .chartXAxis(.hidden)
-                .chartYAxis(.hidden)
-                .frame(height: 56)
-                .accessibilityLabel("Cost for each of the last 24 hours")
-                HStack {
-                    Text("24 hours ago")
-                    Spacer()
-                    Text("now")
-                }
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-            }
-            Facts(rows: [("Last hour", Format.dollars(status.hourCost)), ("Tokens today", Format.tokens(status.todayTokens)),
-                         ("Tokens in the last hour", Format.tokens(status.hourTokens))])
+            Facts(rows: [("Tokens today", Format.tokens(status.todayTokens)), ("Tokens in the last hour", Format.tokens(status.hourTokens))])
             if !status.repos.isEmpty { Facts(title: "Repos today", rows: status.repos.map { ($0.name, Format.dollars($0.cost)) }) }
             if !status.models.isEmpty { Facts(title: "Models today", rows: status.models.map { ($0.name, Format.dollars($0.cost)) }) }
         }
@@ -236,31 +257,42 @@ private struct AccountLine: View {
     let color: Color
 
     var body: some View {
-        let tightest = account.windows.filter { $0.left != nil }.min { $0.left! < $1.left! }
         let soon = account.resets.first?.expiresAt.map { $0.timeIntervalSince(now) < 3 * 86400 } ?? false
-        Ring(left: tightest?.left, color: color)
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
-                Text(account.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(account.account.isEmpty ? "API key" : account.name).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
                 if soon {
                     Image(systemName: "arrow.counterclockwise.circle.fill").font(.system(size: 11)).foregroundStyle(.orange)
                         .help("A saved reset expires soon")
                 }
             }
-            Text(tightest.map(detail) ?? account.windows.first?.name ?? account.provider)
-                .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            if let next { Text(next).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8) }
         }
+        .help(account.account)
         Spacer(minLength: 4)
-        if let left = tightest?.left {
-            Text(percent(left)).font(.system(size: 17, weight: .semibold)).monospacedDigit().foregroundStyle(left < 0.1 ? warning : .primary)
-        } else if let money = account.windows.first?.money {
-            Text(money).font(.system(size: 12, weight: .medium))
+        ForEach(Array(account.main.enumerated()), id: \.offset) { _, window in
+            VStack(spacing: 2) {
+                if let left = window.left {
+                    HStack(spacing: 5) {
+                        Ring(left: left, color: left < 0.1 ? warning : color, size: 13, line: 3)
+                        Text(percent(left)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                            .foregroundStyle(left < 0.1 ? warning : .primary)
+                    }
+                } else {
+                    Text(window.money ?? "").font(.system(size: 12, weight: .medium)).lineLimit(1)
+                }
+                Text(window.name).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(width: 62)
         }
     }
 
-    private func detail(_ window: Status.Window) -> String {
-        guard let reset = window.resetsAt, reset > now else { return window.name }
-        return "\(window.name), resets in \(Format.span(to: reset, from: now))"
+    /// When the limit with the least left comes back.
+    private var next: String? {
+        let tightest = account.windows.filter { $0.left != nil }.min { $0.left! < $1.left! }
+        guard let tightest, let reset = tightest.resetsAt, reset > now else { return nil }
+        let same = account.main.allSatisfy { $0.resetsAt == reset }
+        return "\(same ? "Resets" : "\(tightest.name) resets") in \(Format.span(to: reset, from: now))"
     }
 }
 
@@ -308,6 +340,7 @@ private struct AccountMore: View {
 
     private var facts: [(name: String, value: String)] {
         var out: [(name: String, value: String)] = []
+        if account.account.contains("@") { out.append(("Account", account.account)) }
         if let cost = account.todayCost { out.append(("Burned today", Format.dollars(cost))) }
         let plan = "\(account.provider) \(account.plan)".trimmingCharacters(in: .whitespaces)
         if plan != account.name { out.append(("Plan", plan)) }

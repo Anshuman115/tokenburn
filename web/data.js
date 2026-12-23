@@ -1,5 +1,5 @@
 // The usage cube in memory, plus filtering, grouping and formatting.
-export const LISTS = { repo: "Repos", model: "Models", account: "Accounts", cli: "Tools", provider: "Providers" };
+export const LISTS = { repo: "Repos", model: "Models", account: "Accounts", cli: "Harnesses", provider: "Providers" };
 export const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export const DAY = 86400000;
 export const TOKEN_TYPES = ["Fresh input", "Output", "Cache read", "Cache write"];
@@ -16,10 +16,14 @@ export function decode(raw) {
   const v = { cost: new Float64Array(n), tokens: new Float64Array(n), requests: new Float64Array(n) };
   const tok = TOKEN_TYPES.map(() => new Float64Array(n));
   const usd = TOKEN_TYPES.map(() => new Float64Array(n));
-  const stored = Object.keys(raw.dims);
+  const stored = Object.keys(raw.dims), pairs = new Map();
   raw.rows.forEach((r, i) => {
     t[i] = r[0] * raw.bucketMs;
     stored.forEach((d, k) => { col[d][i] = r[1 + k]; });
+    // One email can be signed in to several providers, and each of those is its own account.
+    const account = `${names.provider[col.provider[i]]}: ${raw.dims.account[col.account[i]]}`;
+    if (!pairs.has(account)) pairs.set(account, pairs.size);
+    col.account[i] = pairs.get(account);
     const when = new Date(t[i]);
     col.dow[i] = (when.getDay() + 6) % 7;
     col.hour[i] = when.getHours();
@@ -29,6 +33,8 @@ export function decode(raw) {
       v.cost[i] += usd[k][i] = r[12 + k];
     }
   });
+  names.account = [...pairs.keys()];
+  ids.account = pairs;
   const cube = { n, t, v, tok, usd, col, ids, names, titles: raw.titles, problems: raw.problems, generated: raw.generated,
     bucketMs: raw.bucketMs, start: startOf(n ? t[0] : Date.now(), "day"), rank: {} };
   const all = Array.from({ length: n }, (_, i) => i);
@@ -118,11 +124,13 @@ export function locate(list, ms) {
 // ---------- text ----------
 
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 });
+const brief = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 2 });
 const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const cents = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export const format = {
   cost: (v) => (v > 0 && v < 0.01 ? "<$0.01" : `$${v >= 1000 ? whole.format(v) : cents.format(v)}`),
+  brief: (v) => (v >= 1000 ? `$${brief.format(v)}` : `$${whole.format(v)}`),
   tokens: (v) => compact.format(v),
   requests: (v) => whole.format(v),
 };
@@ -154,7 +162,9 @@ export function tickText(ms, unit) {
 
 export const momentText = (ms) => `${dayText(ms)}, ${timeText(ms)}`;
 
-/** Emails show as their name part. The full value stays in tooltips. */
+/** An account is named "Claude: me@example.com". Emails show as their name part. The full value stays in tooltips. */
+export const owner = (account) => account.slice(0, account.indexOf(": "));
+export const login = (account) => account.slice(account.indexOf(": ") + 2);
 export const short = (dim, name) => (dim === "account" ? name.split("@")[0] : name);
 
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

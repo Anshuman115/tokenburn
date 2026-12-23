@@ -132,12 +132,27 @@ export function ring(left, size, width, slot) {
     left > 0 ? `<circle class="s${slot}" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${width}" stroke-linecap="round" stroke-dasharray="${left * around} ${around}"/>` : ""}</svg>`;
 }
 
-/** One dot for each hour or weekday. The area of the dot is its share. */
-export function dots(cube, rows, metric, dim, chosen) {
-  const names = cube.names[dim], sums = new Float64Array(names.length);
+function byName(cube, rows, metric, dim) {
+  const sums = new Float64Array(cube.names[dim].length);
   for (const i of rows) sums[cube.col[dim][i]] += cube.v[metric][i];
-  const max = Math.max(...sums) || 1;
-  return `<div class="dots ${dim}">${names.map((name, i) =>
-    `<button data-dim="${dim}" data-name="${name}" aria-pressed="${chosen === name}" aria-label="${name}, ${format[metric](sums[i])}" data-tip="${format[metric](sums[i])}"><i style="scale:${
-      (0.16 + 0.84 * Math.sqrt(sums[i] / max)).toFixed(3)}"></i></button>`).join("")}</div>`;
+  return sums;
+}
+
+/** Use over the 24 hours of a day. Each hour is a button. */
+export function hours(cube, rows, metric, chosen, W) {
+  const H = 84, TOP = 8, sums = byName(cube, rows, metric, "hour"), max = Math.max(...sums) || 1, step = W / 24;
+  // The day is a circle, so the line runs on past midnight on both sides.
+  const line = smooth([sums[23], ...sums, sums[0]].map((v, i) => [(i - 0.5) * step, H - 2 - (v / max) * (H - TOP - 2)]));
+  return `<div class="hours s1"><svg width="${W}" height="${H}" aria-hidden="true">
+    <defs><linearGradient id="fade-hours" x1="0" x2="0" y1="0" y2="1"><stop class="stop" stop-opacity=".34"/><stop class="stop" offset="1" stop-opacity="0"/></linearGradient></defs>
+    <path fill="url(#fade-hours)" d="${line}V${H}H${-step / 2}Z"/><path class="line" d="${line}"/></svg><div>${cube.names.hour.map((name, i) =>
+    `<button data-dim="hour" data-name="${name}" aria-pressed="${chosen === name}" aria-label="${name}, ${format[metric](sums[i])}" data-tip="${format[metric](sums[i])}"></button>`).join("")}</div></div>
+    <div class="scale"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>`;
+}
+
+/** Use on each weekday, in numbers. The largest has the strongest tint. */
+export function weekdays(cube, rows, metric, chosen) {
+  const sums = byName(cube, rows, metric, "dow"), max = Math.max(...sums) || 1;
+  return `<div class="week">${cube.names.dow.map((name, i) => `<button data-dim="dow" data-name="${name}" aria-pressed="${chosen === name}" style="--share:${
+    Math.round((sums[i] / max) * 100)}%"><span>${name}</span><b>${metric === "cost" ? format.brief(sums[i]) : format[metric](sums[i])}</b></button>`).join("")}</div>`;
 }

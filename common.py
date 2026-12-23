@@ -10,6 +10,11 @@ HERE = Path(__file__).parent
 HOME = Path.home()
 MAKERS = (("claude|opus|sonnet|haiku", "anthropic"), (r"gpt|(^|/)o[134](-|$)", "openai"), ("gemini", "google"),
           ("grok", "xai"), ("deepseek", "deepseek"))
+PROVIDERS = {"anthropic": "Claude", "claude-code": "Claude", "openai-codex": "Codex", "codex": "Codex", "openai": "OpenAI",
+             "github-copilot": "Copilot", "google-gemini-cli": "Gemini", "google-antigravity": "Antigravity", "google": "Google",
+             "commandcode": "Command Code", "opencode": "OpenCode Zen", "opencode-zen": "OpenCode Zen", "opencode-go": "OpenCode Go",
+             "bifrost": "Bifrost", "openrouter": "OpenRouter", "deepseek": "DeepSeek", "cline": "Cline", "cline-pass": "ClinePass",
+             "amazon-bedrock": "AWS Bedrock", "cursor": "Cursor", "xai": "xAI", "zai": "Z.ai", "unknown": "Unknown provider"}
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "tokenburn/config.json"
 
 
@@ -75,6 +80,11 @@ def utc(text):
     """epoch() for time text that is in UTC but may not say so, as SQLite's CURRENT_TIMESTAMP does not."""
     when = datetime.fromisoformat(text)
     return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def provider_name(id):
+    """What people call a provider. Tools log different ids for the same one, and people name their own gateways."""
+    return "LiteLLM" if id.endswith("litellm") else PROVIDERS.get(id, id)
 
 
 def maker(model, default="unknown"):

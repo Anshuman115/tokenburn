@@ -9,7 +9,7 @@ from datetime import datetime
 
 import limits
 from collect import count_requests, log_files, parse, parse_changed, sessions_of
-from common import DATA, config, save_config
+from common import DATA, config, provider_name, save_config
 
 HOUR = 3600
 RECENT = DATA / "recent.pickle"
@@ -52,19 +52,27 @@ def burn(now):
 
 
 def add_costs(reports, burned):
-    """Today's cost beside each limit. Logs do not always name the account, which is no problem if there is only one."""
+    """Put today's cost beside each limit. Returns today's cost of every provider, highest first."""
+    names = {r["logs"]: r["provider"] for r in reports}
     for r in reports:
         costs = burned.get(r["logs"], {})
         alone = sum(other["logs"] == r["logs"] for other in reports) == 1
-        r["todayCost"] = None if r["logs"] is None else sum(costs.values()) if alone else costs.get(r["account"], 0)
+        # Logs do not always name the account, which is no problem if there is only one.
+        r["todayCost"] = None if r["logs"] is None else sum(
+            cost for account, cost in costs.items() if account == r["account"] or (alone and "@" not in account))
+        r["logs"] = r["logs"] and provider_name(r["logs"])  # The name the dashboard uses.
+    providers = Counter()
+    for id, costs in burned.items():
+        providers[names.get(id) or provider_name(id)] += sum(costs.values())
+    return [{"name": name, "cost": cost} for name, cost in providers.most_common()]
 
 
 def status(force=False):
     now = time.time()
     out, burned = burn(now)
     reports, problems = limits.read(now, force)
-    add_costs(reports, burned)
-    return {**out, "generated": now, "accounts": reports, "problems": problems}
+    providers = add_costs(reports, burned)
+    return {**out, "generated": now, "providers": providers, "accounts": reports, "problems": problems}
 
 
 if __name__ == "__main__":

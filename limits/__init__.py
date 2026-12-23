@@ -49,6 +49,13 @@ def save_cache(answers):
     save(CACHE, json.dumps(answers))
 
 
+def renewed(window, now):
+    """A limit is full again once its reset has passed, even if the last answer is from before that."""
+    if window["left"] is None or window["money"] or not window["resetsAt"] or window["resetsAt"] > now:
+        return window
+    return {**window, "left": 1, "resetsAt": None}
+
+
 def read(now=None, force=False):
     """Returns (reports, problems). A manual refresh asks again early, but never during a pause a provider asked for."""
     now = now or time.time()
@@ -66,6 +73,7 @@ def read(now=None, force=False):
         new = [r for r in answer["reports"] if not r["account"] or (r["provider"], r["account"]) not in seen]
         seen |= {(r["provider"], r["account"]) for r in new}
         reports += new
+    reports = [{**r, "windows": [renewed(w, now) for w in r["windows"]]} for r in reports]
     reports.sort(key=lambda r: (r["provider"].lower(), r["account"]))
     return reports, [{"name": s.name, "text": a["error"]} for s, a in zip(sources, answers) if a["error"]]
 

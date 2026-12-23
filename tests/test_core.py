@@ -27,6 +27,7 @@ from limits.common import (
     window,
 )
 from readers import READERS, codex, omp
+from status import add_costs
 
 RATES = {"m": {"input": 1, "output": 10, "read": 0.1, "write": 2, "write_1h": 4, "long_over": 1000,
                "long": {"input": 2, "output": 15, "read": 0.2, "write": 4, "write_1h": 8}}}
@@ -202,6 +203,18 @@ class Limits(unittest.TestCase):
     def test_a_pause_the_provider_asks_for_is_kept_in_full(self):
         self.assertEqual(limits.check(self.source(RateLimited(9000)), {}, 0)["next"], 9000)
         self.assertEqual(limits.check(self.source(RateLimited()), {}, 0)["next"], limits.FRESH)
+
+    def test_a_limit_is_full_again_after_its_reset(self):
+        self.assertEqual(limits.renewed(window("Week", 0.2, 100, 50), 101), window("Week", 1, None, 50))
+        for kept in (window("Week", 0.2, 100, 50), window("Budget", 0, 90, None, "$5 of $5"), window("Balance", None, 90)):
+            self.assertEqual(limits.renewed(kept, 100 - 1 if kept["name"] == "Week" else 101), kept)
+
+    def test_one_account_is_not_given_the_cost_of_another_login(self):
+        only = report("Codex", [], "a@example.com", logs="openai-codex")
+        costs = {"a@example.com": 1, "b@example.com": 2, "unknown account": 4}
+        providers = add_costs([only], {"openai-codex": costs, "codex": {"API key": 8}, "bifrost": {"API key": 16}})
+        self.assertEqual(only["todayCost"], 5)
+        self.assertEqual(providers, [{"name": "Bifrost", "cost": 16}, {"name": "Codex", "cost": 15}])
 
     def test_an_unknown_error_never_shows_its_text(self):
         self.assertNotIn("secret", limits.check(self.source(KeyError("secret")), {}, 0)["error"])

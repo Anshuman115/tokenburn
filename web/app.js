@@ -1,16 +1,16 @@
 // State lives in the URL hash, so Back undoes a choice and any view can be bookmarked.
-import { DAY, LISTS, TOKEN_TYPES, change, decode, esc, format, group, momentText, percent, select, short, slots, startOf, sum } from "./data.js";
-import { curve, donut, dots, hideTip, ring, showTip, spark } from "./charts.js";
+import { DAY, LISTS, TOKEN_TYPES, change, decode, esc, format, group, login, momentText, owner, percent, select, short, slots, startOf, sum } from "./data.js";
+import { curve, donut, hideTip, hours, ring, showTip, spark, weekdays } from "./charts.js";
 
 const $ = (id) => document.getElementById(id);
 const RANGES = { today: "Today", "7d": "7 days", "30d": "30 days", all: "All" };
 const MORE_RANGES = { yesterday: "Yesterday", month: "This month" };
 const METRICS = { cost: "Cost", tokens: "Tokens" };
 const VIEWS = { overview: "Overview", sessions: "Sessions" };
-const SPLITS = { model: "Models", cli: "Tools", repo: "Repos", type: "Token types" };
+const SPLITS = { model: "Models", cli: "Harnesses", repo: "Repos", type: "Token types" };
 const FILTERS = [...Object.keys(LISTS), "session", "dow", "hour"];
 const DEFAULTS = { range: "30d", metric: "cost", by: "repo", view: "overview", split: "model" };
-const FIRST = 11;
+const FIRST = 11, KEYS = 7;
 
 let cube, state, limits = [], whole = false, query = "", order = "cost", shown = 25;
 
@@ -99,8 +99,9 @@ function render() {
   if (state.view === "sessions") return sessions(view);
   parts(view);
   accounts(view);
-  $("times").innerHTML = `<h2>Time of day</h2>${dots(cube, rows, metric, "hour", filters.hour)}<div class="scale"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>${
-    dots(cube, rows, metric, "dow", filters.dow)}<div class="scale days">${cube.names.dow.map((d) => `<span>${d}</span>`).join("")}</div>`;
+  $("times").innerHTML = `<h2>Time of day</h2>${
+    hours(cube, "hour" in filters ? select(cube, filters, from, to, "hour") : rows, metric, filters.hour, $("times").clientWidth - 44)}${
+    weekdays(cube, "dow" in filters ? select(cube, filters, from, to, "dow") : rows, metric, filters.dow)}`;
   numbers(view);
 }
 
@@ -108,14 +109,21 @@ function list({ listed, before, slot, metric, by, from, to }) {
   const all = group(cube, listed, by, metric).filter(([, v]) => v > 0), was = before && new Map(group(cube, before, by, metric));
   const q = query.toLowerCase(), found = all.filter(([id]) => cube.names[by][id].toLowerCase().includes(q));
   const chosen = state.filters[by], visible = whole ? found : all.filter(([id], i) => i < FIRST || cube.names[by][id] === chosen);
+  // Accounts sit under their provider, and the provider with the most use comes first.
+  const spent = new Map();
+  if (by === "account") {
+    for (const [id, v] of all) { const o = owner(cube.names.account[id]); spent.set(o, (spent.get(o) ?? 0) + v); }
+    visible.sort((a, b) => spent.get(owner(cube.names.account[b[0]])) - spent.get(owner(cube.names.account[a[0]])) || b[1] - a[1]);
+  }
+  let last;
   const mine = new Map(visible.map(([id]) => [id, []]));
   for (const i of listed) mine.get(cube.col[by][i])?.push(i);
   $("find").hidden = !whole;
   $("items").innerHTML = `<button class="item all" data-all aria-pressed="${!chosen}"><span>All ${LISTS[by].toLowerCase()}</span><b>${format[metric](sum(listed, cube.v[metric]))}</b></button>${
     visible.map(([id, v]) => {
-      const name = cube.names[by][id];
-      return `<button class="item" data-dim="${by}" data-name="${esc(name)}" aria-pressed="${name === chosen}" title="${esc(name)}"><span>${esc(short(by, name))}${
-        was ? `<small>${change(v, was.get(id))}</small>` : ""}</span>${spark(cube, mine.get(id), metric, from, to, slot(id))}<b>${format[metric](v)}</b></button>`;
+      const name = cube.names[by][id], above = by === "account" && owner(name) !== last ? (last = owner(name)) : "";
+      return `${above ? `<div class="owner"><span>${esc(above)}</span><b>${format[metric](spent.get(above))}</b></div>` : ""}<button class="item${by === "account" ? " inside" : ""}" data-dim="${by}" data-name="${esc(name)}" aria-pressed="${name === chosen}" title="${esc(name)}"><span>${esc(by === "account" ? login(name).split("@")[0] : name)}${
+        was ? `<small>${change(v, was.get(id))}</small>` : ""}</span>${by === "account" ? "" : spark(cube, mine.get(id), metric, from, to, slot(id))}<b>${format[metric](v)}</b></button>`;
     }).join("")}${whole && !found.length ? `<p class="none">No name contains “${esc(query)}”.</p>` : ""}${
     all.length > FIRST ? `<button class="item more" data-whole>${whole ? "Show less" : `${all.length - FIRST} more`}</button>` : ""}`;
 }
@@ -130,7 +138,7 @@ function heading({ rows, listed, before, metric, by, from, days }) {
     const last = rows.at(-1);
     facts.push(cube.names.repo[cube.col.repo[last]], cube.names.cli[cube.col.cli[last]], `last used ${momentText(cube.t[last])}`);
   } else if (by in filters) facts.push(`${percent(now, sum(listed, cube.v[metric]))} of all ${LISTS[by].toLowerCase()}`);
-  else if (days > 1) facts.push(`${format[metric](now / days)} a day`);
+  else if (state.range === "all") facts.push(`since ${new Date(from).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`);
   if (before && !session) {
     const id = cube.ids[by].get(filters[by]), was = sum(by in filters ? before.filter((i) => cube.col[by][i] === id) : before, cube.v[metric]);
     if (was) facts.push(`${change(now, was)} against the ${days === 1 ? "day" : `${days} days`} before`);
@@ -158,7 +166,7 @@ function parts({ rows, metric, by }) {
     slot = slots(cube, rows, split, metric);
     name = (id) => cube.names[split][id];
   }
-  const total = all.reduce((s, [, v]) => s + v, 0), top = all.slice(0, 4), rest = all.slice(4).reduce((s, [, v]) => s + v, 0);
+  const total = all.reduce((s, [, v]) => s + v, 0), top = all.slice(0, KEYS), rest = all.slice(KEYS).reduce((s, [, v]) => s + v, 0);
   const shares = [...top.map(([id, v]) => [v / total, slot(id)]), ...(rest > 0 ? [[rest / total, 8]] : [])];
   $("parts").innerHTML = `<select data-split aria-label="What the ring shows">${Object.entries(options).map(([d, label]) =>
     `<option value="${d}"${d === split ? " selected" : ""}>${label}</option>`).join("")}</select>${
@@ -166,7 +174,7 @@ function parts({ rows, metric, by }) {
     <div class="keys">${top.map(([id, v]) => {
       const inside = `<i class="s${slot(id)}"></i><span title="${esc(name(id))}">${esc(short(split, name(id)))}</span><b>${format[metric](v)}</b>`;
       return split === "type" ? `<div>${inside}</div>` : `<button data-dim="${split}" data-name="${esc(name(id))}" aria-pressed="${state.filters[split] === name(id)}">${inside}</button>`;
-    }).join("")}${rest > 0 ? `<div><i class="s8"></i><span>${all.length - 4} more</span><b>${format[metric](rest)}</b></div>` : ""}</div>` : `<p class="none">No known price.</p>`}`;
+    }).join("")}${rest > 0 ? `<div><i class="s8"></i><span>${all.length - KEYS} more</span><b>${format[metric](rest)}</b></div>` : ""}</div>` : `<p class="none">No known price.</p>`}`;
 }
 
 const until = (window) => {
@@ -175,28 +183,36 @@ const until = (window) => {
   return `${window.name.toLowerCase()}, resets ${date.toLocaleString("en-GB", soon ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short" })}`;
 };
 
+/** The limits of an account. Logs do not always name it, which is no problem if its provider has only one. */
+function limitsOf(account, alone) {
+  const known = limits.filter((a) => a.logs === owner(account)), name = login(account);
+  return known.find((a) => a.account === name) ?? (alone && known.length === 1 && !name.includes("@") ? known[0] : undefined);
+}
+
 function accounts({ rows, metric }) {
-  const pairs = new Map();
-  for (const i of rows) {
-    const key = `${cube.col.provider[i]}|${cube.col.account[i]}`, pair = pairs.get(key) ?? { provider: cube.names.provider[cube.col.provider[i]], id: cube.col.account[i], v: 0 };
-    pair.v += cube.v[metric][i];
-    pairs.set(key, pair);
+  const slot = slots(cube, rows, "account", metric), inside = new Map();
+  for (const [id, v] of group(cube, rows, "account", metric)) {
+    if (!(v > 0)) continue;
+    const name = cube.names.account[id], provider = owner(name);
+    if (!inside.has(provider)) inside.set(provider, []);
+    inside.get(provider).push({ id, name, v });
   }
-  const slot = slots(cube, rows, "account", metric), all = [...pairs.values()].filter((p) => p.v > 0).sort((a, b) => b.v - a.v);
-  $("accounts").innerHTML = `<h2>Accounts</h2>${all.slice(0, 5).map(({ provider, id, v }) => {
-    const name = cube.names.account[id];
-    // Logs do not always name the account, which is no problem if there is only one.
-    const known = limits.filter((a) => a.logs === provider);
-    const tightest = (known.length === 1 ? known[0] : known.find((a) => a.account === name))?.windows.filter((w) => w.left !== null).sort((a, b) => a.left - b.left)[0];
-    return `<button data-dim="account" data-name="${esc(name)}" aria-pressed="${state.filters.account === name}" title="${esc(`${name}, ${provider}`)}">${
-      tightest ? ring(tightest.left, 34, 5, slot(id)) : `<i class="s${slot(id)}"></i>`}<span>${esc(short("account", name))}<small${tightest && tightest.left < 0.1 ? ` class="low"` : ""}>${
-      tightest ? `${percent(tightest.left, 1)} left, ${until(tightest)}` : esc(provider)}</small></span><b>${format[metric](v)}</b></button>`;
-  }).join("")}${all.length > 5 ? `<button class="link" data-by="account">${all.length - 5} more</button>` : ""}`;
+  const providers = [...inside].map(([provider, list]) => ({ provider, list, v: list.reduce((s, a) => s + a.v, 0) })).sort((a, b) => b.v - a.v);
+  $("accounts").innerHTML = `<h2>Accounts</h2>${providers.slice(0, 4).map(({ provider, list, v }) => {
+    const known = list.map((a) => ({ ...a, limits: limitsOf(a.name, list.length === 1) })), plain = list.length === 1 && !known[0].limits && !login(list[0].name).includes("@");
+    return `<button class="owner" data-dim="provider" data-name="${esc(provider)}" aria-pressed="${state.filters.provider === provider}"><span>${esc(provider)}</span><b>${format[metric](v)}</b></button>${
+      plain ? "" : known.slice(0, 2).map(({ id, name, v, limits }) => {
+        const tightest = limits?.windows.filter((w) => w.left !== null).sort((a, b) => a.left - b.left)[0];
+        return `<button data-dim="account" data-name="${esc(name)}" aria-pressed="${state.filters.account === name}" title="${esc(name)}">${
+          tightest ? ring(tightest.left, 30, 4.5, slot(id)) : `<i class="s${slot(id)}"></i>`}<span>${esc(login(name).split("@")[0])}${
+          tightest ? `<small${tightest.left < 0.1 ? ` class="low"` : ""}>${percent(tightest.left, 1)} left, ${until(tightest)}</small>` : ""}</span><b>${format[metric](v)}</b></button>`;
+      }).join("")}${list.length > 2 ? `<button class="link" data-by="account">${list.length - 2} more in ${esc(provider)}</button>` : ""}`;
+  }).join("")}${providers.length > 4 ? `<button class="link" data-by="provider">${providers.length - 4} more ${providers.length === 5 ? "provider" : "providers"}</button>` : ""}`;
 }
 
 function numbers({ rows, metric, days }) {
-  const count = new Set(rows.map((i) => cube.col.session[i])).size, total = sum(rows, cube.v[metric]);
-  const facts = [[format[metric](total / count), "per session"], [format.requests(count), count === 1 ? "session" : "sessions"],
+  const count = new Set(rows.map((i) => cube.col.session[i])).size, other = metric === "cost" ? "tokens" : "cost";
+  const facts = [[format[other](sum(rows, cube.v[other])), other === "cost" ? "at API prices" : "tokens"], [format.requests(count), count === 1 ? "session" : "sessions"],
     [percent(sum(rows, cube.tok[2]), sum(rows, cube.v.tokens)), "read from cache"], [format.requests(sum(rows, cube.v.requests)), "requests"]];
   if (days > 1) {
     const byDay = new Map();

@@ -3,12 +3,10 @@ import json
 import os
 import subprocess
 
-from common import HOME, epoch
+from common import HOME, epoch, provider_name
 
 from .common import LimitError, Source, program, report, window
 
-NAMES = {"anthropic": "Claude", "openai-codex": "Codex", "github-copilot": "Copilot", "google-gemini-cli": "Gemini",
-         "google-antigravity": "Antigravity"}
 WINDOWS = {"5h": "5 hours", "7d": "Week", "30d": "Month"}
 
 
@@ -51,8 +49,7 @@ def reports(replies):
         resets = [c.get("expiresAt") for c in (r.get("resetCredits") or {}).get("credits", [])
                   if c.get("status") == "available" and c.get("usable", True)]
         plan = meta.get("subscriptionPlan") or meta.get("planType") or ""
-        name = "LiteLLM" if provider.endswith("litellm") else NAMES.get(provider, provider)  # People name their own gateways.
-        out.append(report(name, windows, meta.get("email"), plan.replace("_", " ").capitalize(),
+        out.append(report(provider_name(provider), windows, meta.get("email"), plan.replace("_", " ").capitalize(),
                           provider, resets, epoch(r.get("fetchedAt"))))
     return out
 
