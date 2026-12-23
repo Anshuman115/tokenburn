@@ -30,15 +30,17 @@ def ask(profile):
     reply = subprocess.run([program("omp"), "usage", "--json"], capture_output=True, text=True, timeout=60, cwd=HOME, env=environment)
     if reply.returncode:
         raise LimitError(f"omp could not read its limits{f' for profile {profile}' if profile else ''}")
-    return json.loads(reply.stdout)["reports"]
+    return json.loads(reply.stdout)
 
 
 def fetch():
     profiles = [None, *sorted(path.parent.name for path in HOME.glob(".omp/profiles/*/agent"))]
-    return reports([r for profile in profiles for r in ask(profile)])
+    return [r for reply in map(ask, profiles) for r in reports(reply["reports"], reply.get("orgPolicyRejectedAccounts"))]
 
 
-def reports(replies):
+def reports(replies, refused=None):
+    """omp passes on its last good answer when a provider refuses it, and does not say so."""
+    refused = {(r["provider"], r.get("email")) for r in refused or []}
     out = []
     for r in replies:
         meta, provider = r.get("metadata") or {}, r["provider"]
@@ -47,8 +49,10 @@ def reports(replies):
         resets = [c.get("expiresAt") for c in (r.get("resetCredits") or {}).get("credits", [])
                   if c.get("status") == "available" and c.get("usable", True)]
         plan = meta.get("subscriptionPlan") or meta.get("planType") or ""
+        problem = ("The organisation does not allow this login in omp." if (provider, meta.get("email")) in refused
+                   else "The provider does not answer omp. It may need a VPN or a new login.")
         out.append(report(provider_name(provider), windows, meta.get("email"), plan.replace("_", " ").capitalize(),
-                          provider, resets, epoch(r.get("fetchedAt"))))
+                          provider, resets, epoch(r.get("fetchedAt")), problem))
     return out
 
 

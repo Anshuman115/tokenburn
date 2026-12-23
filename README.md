@@ -92,6 +92,7 @@ python3 status.py --on openrouter
 - **omp accounts** come from the login id on each request.
 - **Codex accounts** come from the account id in the log. Older logs have none and show as `unknown account`.
 - **Claude Code** logs name no account. tokenburn notes which login is in use each time it runs. Use from before the first note goes to the first login it saw.
+- **Old limits say so.** If a provider refuses a check, the last answer stays, dimmed, with its age. Click the account to see why.
 - **History stays** when a tool deletes an old log. Rows that a tool deletes inside its own database are lost.
 
 Usage data stays on your computer, in `~/Library/Application Support/tokenburn` (`~/.local/share/tokenburn` on Linux, `%APPDATA%\tokenburn` on Windows). The server answers only this computer.

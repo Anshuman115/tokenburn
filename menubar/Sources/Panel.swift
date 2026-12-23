@@ -112,7 +112,7 @@ struct Panel: View {
             .fontWeight(.semibold)
             Spacer()
             if let status = feed.status {
-                Text(status.generated.formatted(date: .omitted, time: .shortened)).foregroundStyle(.secondary).help("Last updated")
+                Text(status.generated.formatted(date: .omitted, time: .shortened)).foregroundStyle(.secondary).help("Costs were read at this time. An account says so if its limits are older.")
             }
             Button { Task { await feed.refresh(force: true) } } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(.plain)
@@ -266,7 +266,12 @@ private struct AccountLine: View {
                         .help("A saved reset expires soon")
                 }
             }
-            if let next { Text(next).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8) }
+            if account.stale {
+                Text("Last answer \(Format.span(to: now, from: account.fetchedAt)) ago")
+                    .font(.system(size: 11)).foregroundStyle(warning).lineLimit(1).minimumScaleFactor(0.8)
+            } else if let next {
+                Text(next).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            }
         }
         .help(account.account)
         Spacer(minLength: 4)
@@ -284,6 +289,7 @@ private struct AccountLine: View {
                 Text(window.name).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
             }
             .frame(width: 62)
+            .opacity(account.stale ? 0.45 : 1)
         }
     }
 
@@ -322,6 +328,9 @@ private struct AccountMore: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if account.stale {
+                Text("These numbers are old. \(account.problem)").foregroundStyle(warning).fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(Array(account.windows.enumerated()), id: \.offset) { _, window in
                 WindowMore(window: window, now: now, color: color)
             }
@@ -344,7 +353,7 @@ private struct AccountMore: View {
         if let cost = account.todayCost { out.append(("Burned today", Format.dollars(cost))) }
         let plan = "\(account.provider) \(account.plan)".trimmingCharacters(in: .whitespaces)
         if plan != account.name { out.append(("Plan", plan)) }
-        out.append(("Checked", now.timeIntervalSince(account.fetchedAt) < 60 ? "just now" : "\(Format.span(to: now, from: account.fetchedAt)) ago"))
+        out.append(("Last answer", now.timeIntervalSince(account.fetchedAt) < 60 ? "just now" : "\(Format.span(to: now, from: account.fetchedAt)) ago"))
         return out
     }
 }

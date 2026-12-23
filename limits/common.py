@@ -98,16 +98,17 @@ def window(name, left=None, resets_at=None, duration=None, money=None):
             "duration": duration, "money": money}
 
 
-def report(provider, windows, account="", plan="", logs=None, resets=(), fetched_at=None):
+def report(provider, windows, account="", plan="", logs=None, resets=(), fetched_at=None, problem=""):
     """One account.
 
     account  an email or name, not a secret
     logs     the provider name in the usage rows, so today's cost can be shown beside the limit, or None
     resets   when each saved reset expires, or None for one that does not
+    problem  why there is no newer answer, if a tool passes on an old one
     """
     expiry = sorted((epoch(r) for r in resets), key=lambda at: at or float("inf"))
     return {"provider": provider, "account": account or "", "plan": plan or "", "logs": logs, "windows": windows,
-            "resets": [{"expiresAt": at} for at in expiry], "fetchedAt": epoch(fetched_at) or time()}
+            "resets": [{"expiresAt": at} for at in expiry], "fetchedAt": epoch(fetched_at) or time(), "problem": problem}
 
 
 def amount(name, used=None, limit=None, left=None, unit="", resets_at=None, duration=None):

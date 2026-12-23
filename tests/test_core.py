@@ -229,6 +229,16 @@ class Limits(unittest.TestCase):
             reports, _ = limits.read(now=0)
         self.assertEqual([r["plan"] for r in reports], ["Team", "Max"])
 
+    def test_an_old_answer_is_marked_and_says_why(self):
+        def one(account, at):
+            return report("Claude", [window("Week", 0.5)], account, fetched_at=at, problem="Refused")
+
+        with (tempfile.TemporaryDirectory() as folder, patch.object(limits, "DATA", Path(folder)),
+              patch.object(limits, "CACHE", Path(folder, "limits.json")),
+              patch.object(limits, "enabled", lambda: [self.source([one("new", 9000), one("old", 1000)])])):
+            reports, _ = limits.read(now=9100)
+        self.assertEqual([(r["account"], r["stale"], r["problem"]) for r in reports], [("new", False, ""), ("old", True, "Refused")])
+
     def test_reading_a_database_leaves_no_files_behind(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder, "a.db")
@@ -319,6 +329,13 @@ class OmpLimits(unittest.TestCase):
         self.assertEqual([(w["name"], w["left"], w["duration"]) for w in found["windows"]],
                          [("Week, Opus", 0.75, 604800)])
         self.assertEqual(len(found["resets"]), 1)
+
+    def test_a_login_the_organisation_refuses_says_so(self):
+        from limits.omp import reports
+        one = {"provider": "anthropic", "fetchedAt": 1000, "limits": []}
+        found = reports([{**one, "metadata": {"email": "a@example.com"}}, {**one, "metadata": {"email": "b@example.com"}}],
+                        [{"provider": "anthropic", "email": "a@example.com"}])
+        self.assertEqual(["organisation" in r["problem"] for r in found], [True, False])
 
 
 if __name__ == "__main__":

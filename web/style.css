@@ -201,6 +201,8 @@ h1 { overflow: hidden; margin-right: 4px; font-size: 22px; font-weight: 650; let
 #accounts i { margin-inline: 10px; }
 #accounts small { overflow: hidden; text-overflow: ellipsis; }
 #accounts .low { color: var(--low); }
+#accounts .old svg { opacity: 0.4; }
+#accounts .old small { color: var(--low); }
 
 .hours { position: relative; margin-top: 8px; }
 .hours svg { display: block; }

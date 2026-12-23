@@ -183,6 +183,11 @@ const until = (window) => {
   return `${window.name.toLowerCase()}, resets ${date.toLocaleString("en-GB", soon ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short" })}`;
 };
 
+const ago = (at) => {
+  const minutes = Math.round((Date.now() / 1000 - at) / 60);
+  return minutes < 60 ? `${minutes}m ago` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / 1440)}d ago`;
+};
+
 /** The limits of an account. Logs do not always name it, which is no problem if its provider has only one. */
 function limitsOf(account, alone) {
   const known = limits.filter((a) => a.logs === owner(account)), name = login(account);
@@ -203,9 +208,9 @@ function accounts({ rows, metric }) {
     return `<button class="owner" data-dim="provider" data-name="${esc(provider)}" aria-pressed="${state.filters.provider === provider}"><span>${esc(provider)}</span><b>${format[metric](v)}</b></button>${
       plain ? "" : known.slice(0, 2).map(({ id, name, v, limits }) => {
         const tightest = limits?.windows.filter((w) => w.left !== null).sort((a, b) => a.left - b.left)[0];
-        return `<button data-dim="account" data-name="${esc(name)}" aria-pressed="${state.filters.account === name}" title="${esc(name)}">${
+        return `<button data-dim="account" data-name="${esc(name)}" aria-pressed="${state.filters.account === name}" title="${esc(limits?.stale ? `${name}. ${limits.problem}` : name)}"${limits?.stale ? ` class="old"` : ""}>${
           tightest ? ring(tightest.left, 30, 4.5, slot(id)) : `<i class="s${slot(id)}"></i>`}<span>${esc(login(name).split("@")[0])}${
-          tightest ? `<small${tightest.left < 0.1 ? ` class="low"` : ""}>${percent(tightest.left, 1)} left, ${until(tightest)}</small>` : ""}</span><b>${format[metric](v)}</b></button>`;
+          tightest ? `<small${tightest.left < 0.1 ? ` class="low"` : ""}>${percent(tightest.left, 1)} left, ${limits.stale ? `last answer ${ago(limits.fetchedAt)}` : until(tightest)}</small>` : ""}</span><b>${format[metric](v)}</b></button>`;
       }).join("")}${list.length > 2 ? `<button class="link" data-by="account">${list.length - 2} more in ${esc(provider)}</button>` : ""}`;
   }).join("")}${providers.length > 4 ? `<button class="link" data-by="provider">${providers.length - 4} more ${providers.length === 5 ? "provider" : "providers"}</button>` : ""}`;
 }

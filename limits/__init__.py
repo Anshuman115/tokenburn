@@ -19,6 +19,7 @@ SOURCES = {source.id: source
            for source in getattr(importlib.import_module(f"{__name__}.{module.name}"), "SOURCES", ())}
 CACHE = DATA / "limits.json"
 FRESH = 300  # Seconds before a failed check is tried again. Doubles each time.
+OLD = 1800  # Seconds until an answer that should have been replaced is shown as old.
 
 
 def enabled():
@@ -56,6 +57,12 @@ def renewed(window, now):
     return {**window, "left": 1, "resetsAt": None}
 
 
+def aged(report, source, error, now):
+    """Marks an answer that is too old to pass for the current one, and says why there is no newer one."""
+    stale = now - report["fetchedAt"] > max(OLD, 2 * source.every)
+    return {**report, "stale": stale, "problem": (report.get("problem") or error or "") if stale else ""}
+
+
 def read(now=None, force=False):
     """Returns (reports, problems). A manual refresh asks again early, but never during a pause a provider asked for."""
     now = now or time.time()
@@ -68,11 +75,11 @@ def read(now=None, force=False):
         answers = list(pool.map(lambda s: check(s, cache.get(s.id, {}), now), sources))
     save_cache({s.id: a for s, a in zip(sources, answers)})
     reports, seen = [], set()
-    for _, answer in sorted(zip(sources, answers), key=lambda pair: pair[0].id != "omp"):
+    for source, answer in sorted(zip(sources, answers), key=lambda pair: pair[0].id != "omp"):
         # omp and the provider's own tool can hold the same login. Within one source, the same email twice is two plans.
         new = [r for r in answer["reports"] if not r["account"] or (r["provider"], r["account"]) not in seen]
         seen |= {(r["provider"], r["account"]) for r in new}
-        reports += new
+        reports += [aged(r, source, answer["error"], now) for r in new]
     reports = [{**r, "windows": [renewed(w, now) for w in r["windows"]]} for r in reports]
     reports.sort(key=lambda r: (r["provider"].lower(), r["account"]))
     return reports, [{"name": s.name, "text": a["error"]} for s, a in zip(sources, answers) if a["error"]]

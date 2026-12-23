@@ -21,6 +21,9 @@ struct Status: Decodable, Sendable {
         let account: String
         let plan: String
         let fetchedAt: Date
+        /// The numbers are too old to pass for the current ones. problem says why.
+        let stale: Bool
+        let problem: String
         let windows: [Window]
         let resets: [Reset]
         let todayCost: Double?
