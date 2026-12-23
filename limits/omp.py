@@ -1,18 +1,15 @@
 """Every account signed in to Oh My Pi. omp keeps the logins and asks the providers itself."""
 import json
-import shutil
+import os
 import subprocess
 
 from common import HOME, epoch
-from .common import LimitError, Source, report, window
+
+from .common import LimitError, Source, program, report, window
 
 NAMES = {"anthropic": "Claude", "openai-codex": "Codex", "github-copilot": "Copilot", "google-gemini-cli": "Gemini",
-         "google-antigravity": "Antigravity", "litellm": "LiteLLM"}
+         "google-antigravity": "Antigravity"}
 WINDOWS = {"5h": "5 hours", "7d": "Week", "30d": "Month"}
-
-
-def program():
-    return shutil.which("omp") or shutil.which("omp", path=f"{HOME}/.local/bin:{HOME}/.bun/bin:/opt/homebrew/bin:/usr/local/bin")
 
 
 def one(limit):
@@ -30,12 +27,22 @@ def one(limit):
     return window(name, left, span.get("resetsAt"), (span.get("durationMs") or 0) / 1000 or None, money)
 
 
-def fetch():
-    reply = subprocess.run([program(), "usage", "--json"], capture_output=True, text=True, timeout=60, cwd=HOME)
+def ask(profile):
+    environment = {**os.environ, "OMP_PROFILE": profile} if profile else None
+    reply = subprocess.run([program("omp"), "usage", "--json"], capture_output=True, text=True, timeout=60, cwd=HOME, env=environment)
     if reply.returncode:
-        raise LimitError("omp could not read its limits")
+        raise LimitError(f"omp could not read its limits{f' for profile {profile}' if profile else ''}")
+    return json.loads(reply.stdout)["reports"]
+
+
+def fetch():
+    profiles = [None, *sorted(path.parent.name for path in HOME.glob(".omp/profiles/*/agent"))]
+    return reports([r for profile in profiles for r in ask(profile)])
+
+
+def reports(replies):
     out = []
-    for r in json.loads(reply.stdout)["reports"]:
+    for r in replies:
         meta, provider = r.get("metadata") or {}, r["provider"]
         # A limit of 0 is a feature the plan does not have, such as Codex credits.
         windows = [one(x) for x in r["limits"] if x["amount"].get("limit") != 0]
@@ -44,9 +51,10 @@ def fetch():
         resets = [c.get("expiresAt") for c in (r.get("resetCredits") or {}).get("credits", [])
                   if c.get("status") == "available" and c.get("usable", True)]
         plan = meta.get("subscriptionPlan") or meta.get("planType") or ""
-        out.append(report(NAMES.get(provider, provider), windows, meta.get("email"), plan.replace("_", " ").capitalize(),
+        name = "LiteLLM" if provider.endswith("litellm") else NAMES.get(provider, provider)  # People name their own gateways.
+        out.append(report(name, windows, meta.get("email"), plan.replace("_", " ").capitalize(),
                           provider, resets, epoch(r.get("fetchedAt"))))
     return out
 
 
-SOURCES = [Source("omp", "Oh My Pi accounts", "Signed in with omp", lambda: bool(program()), fetch)]
+SOURCES = [Source("omp", "Oh My Pi accounts", "Signed in with omp", lambda: bool(program("omp")), fetch)]

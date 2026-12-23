@@ -5,7 +5,8 @@ import Observation
 struct Status: Decodable, Sendable {
     struct Window: Decodable, Sendable {
         let name: String
-        let left: Double
+        /// Missing for a balance that has no limit.
+        let left: Double?
         let resetsAt: Date?
         let duration: TimeInterval?
         let money: String?
@@ -19,14 +20,19 @@ struct Status: Decodable, Sendable {
         let provider: String
         let account: String
         let plan: String
-        let fetchedAt: Date?
+        let fetchedAt: Date
         let windows: [Window]
         let resets: [Reset]
         let todayCost: Double?
 
         var name: String { account.isEmpty ? provider : String(account.prefix { $0 != "@" }) }
-        var lowest: Double { windows.map(\.left).min() ?? 1 }
-        var isSubscription: Bool { provider == "Claude" || provider == "Codex" }
+        var lowest: Double? { windows.compactMap(\.left).min() }
+        var id: String { "\(provider)|\(account)" }
+    }
+
+    struct Problem: Decodable, Sendable {
+        let name: String
+        let text: String
     }
 
     let generated: Date
@@ -36,7 +42,12 @@ struct Status: Decodable, Sendable {
     let hourTokens: Double
     let hours: [Double]
     let accounts: [Account]
-    let limitsError: String?
+    let problems: [Problem]
+
+    /// Lowest first. A budget with no fixed length is not a subscription running out, so it is left out.
+    var tightest: [Double] {
+        accounts.compactMap { $0.windows.filter { $0.money == nil || $0.duration != nil }.compactMap(\.left).min() }.sorted()
+    }
 }
 
 extension Status.Window {
@@ -49,16 +60,45 @@ extension Status.Window {
 
     /// When the limit runs out at the average speed so far, if that comes before the reset.
     func runsOut(at now: Date) -> Date? {
-        guard let resetsAt, let pace = evenPace(at: now), left > 0, left < 1, pace < 0.95 else { return nil }
+        guard let left, let resetsAt, let pace = evenPace(at: now), left > 0, left < 1, pace < 0.95 else { return nil }
         let elapsed = (1 - pace) * (duration ?? 0)
         let end = now.addingTimeInterval(left * elapsed / (1 - left))
         return end < resetsAt ? end : nil
     }
 }
 
+/// A subscription that can be checked, as `status.py --sources` lists it.
+struct Source: Decodable, Sendable, Identifiable {
+    let id: String
+    let name: String
+    let found: Bool
+    let on: Bool
+    let help: String
+    /// What the person must give. Empty if the login is one another tool saved.
+    let settings: [Field]
+
+    struct Field: Decodable, Sendable, Identifiable {
+        let name: String
+        let label: String
+        let optional: Bool
+        let secret: Bool
+        /// What is saved now. Never given for a secret.
+        let value: String?
+        /// The allowed values, if they are fixed.
+        let choices: [Choice]
+        var id: String { name }
+    }
+
+    struct Choice: Decodable, Sendable {
+        let value: String
+        let text: String
+    }
+}
+
 @MainActor @Observable
 final class Feed {
     private(set) var status: Status?
+    private(set) var sources: [Source] = []
     private(set) var error: String?
     private(set) var loading = false
 
@@ -71,33 +111,56 @@ final class Feed {
     func run() async {
         while !Task.isCancelled {
             await refresh()
-            try? await Task.sleep(for: .seconds(180), tolerance: .seconds(30))
+            try? await Task.sleep(for: .seconds(wait), tolerance: .seconds(15))
         }
     }
 
-    func refresh(ifOlderThan age: TimeInterval = 0) async {
+    /// Three minutes, or sooner if a limit resets before that. Slower when the Mac is saving power.
+    private var wait: TimeInterval {
+        let usual: TimeInterval = ProcessInfo.processInfo.isLowPowerModeEnabled ? 900 : 180
+        let next = status?.accounts.flatMap(\.windows).compactMap(\.resetsAt).map(\.timeIntervalSinceNow).filter { $0 > 0 }.min()
+        return min(usual, (next ?? usual) + 20)
+    }
+
+    func refresh(ifOlderThan age: TimeInterval = 0, force: Bool = false) async {
         if loading || (status.map { Date.now.timeIntervalSince($0.generated) < age } ?? false) { return }
         loading = true
         defer { loading = false }
         do {
-            let data = try await Self.output(python, ["\(repo)/status.py"])
-            var next = try Self.decode(data)
-            // Keep the last limits on screen when only the limit check failed. Their age is shown.
-            if next.limitsError != nil, let old = status, !old.accounts.isEmpty {
-                next = Status(generated: next.generated, todayCost: next.todayCost, todayTokens: next.todayTokens,
-                              hourCost: next.hourCost, hourTokens: next.hourTokens, hours: next.hours,
-                              accounts: old.accounts, limitsError: next.limitsError)
-            }
+            let next = try Self.decoder.decode(Status.self, from: try await script(force ? ["--refresh"] : []))
             (status, error) = (next, nil)
+            Alerts.check(next)
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    static func decode(_ data: Data) throws -> Status {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .secondsSince1970
-        return try decoder.decode(Status.self, from: data)
+    func loadSources() async {
+        guard let data = try? await script(["--sources"]) else { return }
+        sources = (try? Self.decoder.decode([Source].self, from: data)) ?? sources
+    }
+
+    func turn(_ source: Source, on: Bool) async {
+        _ = try? await script([on ? "--on" : "--off", source.id])
+        await loadSources()
+        await refresh()
+    }
+
+    /// Keys go through standard input, so they never show in the list of running programs.
+    func save(_ values: [String: String], for source: Source) async {
+        for (name, value) in values {
+            _ = try? await script(["--set", name], input: value + "\n")
+        }
+        _ = try? await script(["--on", source.id])
+        await loadSources()
+        await refresh(force: true)
+    }
+
+    func forget(_ source: Source) async {
+        for field in source.settings {
+            _ = try? await script(["--set", field.name], input: "\n")
+        }
+        await turn(source, on: false)
     }
 
     /// Starts the dashboard server if nothing answers yet. Returns once it does, or after five seconds.
@@ -121,20 +184,35 @@ final class Feed {
         if server?.isRunning == true { server?.terminate() }
     }
 
+    private static let decoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        return decoder
+    }()
+
     struct Failure: LocalizedError {
         let errorDescription: String?
     }
 
-    nonisolated private static func output(_ command: String, _ arguments: [String]) async throws -> Data {
+    private func script(_ arguments: [String], input: String? = nil) async throws -> Data {
+        try await Self.output(python, ["\(repo)/status.py"] + arguments, input)
+    }
+
+    nonisolated private static func output(_ command: String, _ arguments: [String], _ input: String?) async throws -> Data {
         try await withCheckedThrowingContinuation { done in
             DispatchQueue.global(qos: .utility).async {
-                let process = Process(), out = Pipe(), errors = Pipe()
+                let process = Process(), out = Pipe(), errors = Pipe(), keys = Pipe()
                 process.executableURL = URL(filePath: command)
                 process.arguments = arguments
+                process.standardInput = input == nil ? FileHandle.nullDevice : keys
                 process.standardOutput = out
                 process.standardError = errors
                 do {
                     try process.run()
+                    if let input {
+                        try keys.fileHandleForWriting.write(contentsOf: Data(input.utf8))
+                        try keys.fileHandleForWriting.close()
+                    }
                     // Error text is a few lines, so it fits in the pipe while the output is read.
                     let data = out.fileHandleForReading.readDataToEndOfFile()
                     process.waitUntilExit()

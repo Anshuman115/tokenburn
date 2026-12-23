@@ -1,0 +1,127 @@
+import ServiceManagement
+import SwiftUI
+
+struct SettingsView: View {
+    let feed: Feed
+    @State private var search = ""
+
+    private func matches(_ source: Source) -> Bool {
+        search.isEmpty || source.name.localizedCaseInsensitiveContains(search)
+    }
+
+    var body: some View {
+        let shown = feed.sources.filter(matches)
+        Form {
+            if search.isEmpty { General() }
+            Section {
+                ForEach(shown.filter { $0.found || $0.on }) { SourceRow(source: $0, feed: feed) }
+            } header: {
+                Text("On this Mac")
+            } footer: {
+                Text("Turning one on sends its saved login to that provider only, to read the limits. tokenburn never changes a login.")
+            }
+            Section("Others") {
+                ForEach(shown.filter { !$0.found && !$0.on }) { SourceRow(source: $0, feed: feed) }
+            }
+        }
+        .formStyle(.grouped)
+        .searchable(text: $search, prompt: "Find a subscription")
+        .frame(width: 480, height: 560)
+        .task { await feed.loadSources() }
+    }
+}
+
+private struct General: View {
+    @AppStorage("title") private var title = BarTitle.today
+    @AppStorage(Alerts.setting) private var alerts = false
+    @State private var atLogin = SMAppService.mainApp.status == .enabled
+    @State private var blocked = false
+
+    var body: some View {
+        Section {
+            Picker("Show in menu bar", selection: $title) {
+                ForEach(BarTitle.allCases, id: \.self) { Text($0.label) }
+            }
+            Toggle("Open at login", isOn: Binding(get: { atLogin }, set: { wanted in
+                try? wanted ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+                atLogin = SMAppService.mainApp.status == .enabled
+            }))
+            Toggle(isOn: Binding(get: { alerts }, set: { wanted in
+                if wanted { Task { blocked = !(await Alerts.turnOn()) } } else { alerts = false }
+            })) {
+                Text("Notify me")
+                Text(blocked ? "Allow notifications for Tokenburn in System Settings first"
+                             : "Under 10% left, or a saved reset that expires within a day")
+            }
+        }
+    }
+}
+
+private struct SourceRow: View {
+    let source: Source
+    let feed: Feed
+    @State private var values: [String: String] = [:]
+    @State private var editing = false
+
+    private var complete: Bool {
+        source.found || source.settings.allSatisfy { $0.optional || !values[$0.name, default: ""].isEmpty }
+    }
+
+    var body: some View {
+        // omp keeps its own logins and is always asked, so there is nothing to turn on.
+        if source.id == "omp" {
+            LabeledContent { Text("On").foregroundStyle(.secondary) } label: { label }
+        } else {
+            Toggle(isOn: Binding(get: { source.on || editing }, set: { wanted in
+                if wanted, !source.settings.isEmpty, !source.found { editing = true; return }
+                editing = false
+                Task { await feed.turn(source, on: wanted) }
+            })) { label }
+            if editing {
+                ForEach(source.settings, content: input)
+                HStack {
+                    if source.found {
+                        Button("Remove", role: .destructive) { editing = false; Task { await feed.forget(source) } }
+                    }
+                    Spacer()
+                    Button("Cancel") { (editing, values) = (false, [:]) }
+                    Button("Save", action: save).disabled(!complete)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func input(_ field: Source.Field) -> some View {
+        let text = Binding(get: { values[field.name] ?? field.value ?? "" }, set: { values[field.name] = $0 })
+        let hint = Text(source.found ? "Unchanged" : field.optional ? "Optional" : "Paste it here")
+        if !field.choices.isEmpty {
+            Picker(field.label, selection: text) {
+                ForEach(field.choices, id: \.value) { Text($0.text).tag($0.value) }
+            }
+        } else if field.secret {
+            SecureField(field.label, text: text, prompt: hint).onSubmit(save)
+        } else {
+            TextField(field.label, text: text, prompt: hint).onSubmit(save)
+        }
+    }
+
+    private var label: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(source.name)
+            Text(source.help).font(.system(size: 11)).foregroundStyle(.secondary)
+            if source.on, !source.settings.isEmpty, !editing {
+                Button("Change") { editing = true }.buttonStyle(.link).font(.system(size: 11))
+            }
+        }
+    }
+
+    private func save() {
+        guard complete else { return }
+        editing = false
+        Task {
+            await feed.save(values.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }, for: source)
+            values = [:]
+        }
+    }
+}

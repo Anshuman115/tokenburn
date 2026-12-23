@@ -1,15 +1,20 @@
 """Oh My Pi. Accounts come from the credential id on each request and the pins between them, see Accounts in collect.py."""
 import json
+import os
 from collections import defaultdict
+from pathlib import Path
 
-from common import clean, epoch, folder
+from common import HOME, clean, epoch
+
 from .common import Reader, prompt_text, session
 
 NAME = "omp"
 
 
-def root():
-    return folder("PI_CODING_AGENT_DIR", "~/.omp/agent")
+def homes():
+    """One folder for each omp profile. Each has its own sessions and its own agent.db with its own credential ids."""
+    data = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "omp"
+    return [HOME / ".omp/agent", *HOME.glob(".omp/profiles/*/agent"), data, *data.glob("profiles/*")]
 
 
 def parse(path):
@@ -69,4 +74,4 @@ def parse(path):
     return [out]
 
 
-READERS = [Reader(NAME, lambda: [f"{root()}/sessions/**/*.jsonl"], parse)]
+READERS = [Reader(NAME, lambda: [f"{home}/sessions/**/*.jsonl" for home in homes()], parse)]

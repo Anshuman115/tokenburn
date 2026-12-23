@@ -2,10 +2,12 @@
 import argparse
 import threading
 import webbrowser
+from contextlib import suppress
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-from collect import DATA, HERE, collect
+from collect import collect
+from common import DATA, HERE
 
 collecting = threading.Lock()
 
@@ -72,7 +74,5 @@ if __name__ == "__main__":
     print(f"tokenburn: http://localhost:{args.port}", flush=True)
     if not args.no_open:
         webbrowser.open(f"http://localhost:{args.port}")
-    try:
+    with suppress(KeyboardInterrupt):
         server.serve_forever()
-    except KeyboardInterrupt:
-        pass

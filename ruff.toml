@@ -1,0 +1,12 @@
+line-length = 130
+target-version = "py311"
+
+[lint]
+select = ["E9", "F", "I", "B", "SIM", "RET", "UP", "C4", "PIE"]
+ignore = [
+    "B905",   # zip() here always gets lists of one length.
+    "RET503", # A search that ends without a result returns None.
+    "SIM108", # A conditional expression is not always easier to read.
+    "SIM118", # "in" on a sqlite3.Row looks at its values, not its column names.
+    "UP017",  # timezone.utc is the usual spelling.
+]

@@ -1,4 +1,5 @@
 """Every subscription tokenburn can check. Add a module here with a SOURCES list and it is picked up.
+A module without one is a helper.
 
 omp keeps its own logins and is always asked if it is installed. Every other source is asked only after the person
 turns it on, because that sends a saved login to its provider.
@@ -9,14 +10,15 @@ import pkgutil
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from common import DATA, config, save_config
+from common import DATA, config, save, save_config, setting
+
 from .common import LimitError, RateLimited
 
 SOURCES = {source.id: source
            for module in pkgutil.iter_modules(__path__) if module.name != "common"
-           for source in importlib.import_module(f"{__name__}.{module.name}").SOURCES}
+           for source in getattr(importlib.import_module(f"{__name__}.{module.name}"), "SOURCES", ())}
 CACHE = DATA / "limits.json"
-FRESH = 300  # Seconds. Claude allows about 30 checks an hour for each account, shared by all tools.
+FRESH = 300  # Seconds before a failed check is tried again. Doubles each time.
 
 
 def enabled():
@@ -28,7 +30,7 @@ def check(source, old, now):
     if now < old.get("next", 0):
         return old
     try:
-        return {"reports": source.fetch(), "error": None, "failures": 0, "next": now + FRESH}
+        return {"reports": source.fetch(), "error": None, "failures": 0, "next": now + source.every}
     except Exception as error:  # One provider's change must not hide the limits of all the others.
         failures = old.get("failures", 0) + 1
         wait = max(error.wait or 0 if isinstance(error, RateLimited) else 0, min(FRESH * 2 ** (failures - 1), 3600))
@@ -36,29 +38,35 @@ def check(source, old, now):
         return {"reports": old.get("reports", []), "error": text, "failures": failures, "next": now + wait}
 
 
+def load_cache():
+    try:
+        return json.loads(CACHE.read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def save_cache(answers):
+    save(CACHE, json.dumps(answers))
+
+
 def read(now=None, force=False):
     """Returns (reports, problems). A manual refresh asks again early, but never during a pause a provider asked for."""
     now = now or time.time()
-    try:
-        cache = json.loads(CACHE.read_text())
-    except (FileNotFoundError, ValueError):
-        cache = {}
+    cache = load_cache()
     if force:
-        cache = {id: old if old["failures"] else {**old, "next": 0} for id, old in cache.items()}
+        cache = {id: old if old["failures"] or SOURCES[id].every > FRESH else {**old, "next": 0}
+                 for id, old in cache.items() if id in SOURCES}
     sources = enabled()
     with ThreadPoolExecutor(8) as pool:
         answers = list(pool.map(lambda s: check(s, cache.get(s.id, {}), now), sources))
-    DATA.mkdir(exist_ok=True)
-    tmp = CACHE.with_suffix(".tmp")
-    tmp.write_text(json.dumps({s.id: a for s, a in zip(sources, answers)}))
-    tmp.replace(CACHE)
+    save_cache({s.id: a for s, a in zip(sources, answers)})
     reports, seen = [], set()
-    for source, answer in sorted(zip(sources, answers), key=lambda pair: pair[0].id != "omp"):
-        for r in answer["reports"]:
-            key = r["provider"], r["account"]
-            if key not in seen or not r["account"]:  # omp and another login can name the same account.
-                seen.add(key)
-                reports.append(r)
+    for _, answer in sorted(zip(sources, answers), key=lambda pair: pair[0].id != "omp"):
+        # omp and the provider's own tool can hold the same login. Within one source, the same email twice is two plans.
+        new = [r for r in answer["reports"] if not r["account"] or (r["provider"], r["account"]) not in seen]
+        seen |= {(r["provider"], r["account"]) for r in new}
+        reports += new
+    reports.sort(key=lambda r: (r["provider"].lower(), r["account"]))
     return reports, [{"name": s.name, "text": a["error"]} for s, a in zip(sources, answers) if a["error"]]
 
 
@@ -67,8 +75,10 @@ def listing():
     on = {s.id for s in enabled()}
     out = []
     for s in SOURCES.values():
-        login = {"setting": None, "help": s.login} if isinstance(s.login, str) else s.login
-        out.append({"id": s.id, "name": s.name, "found": bool(s.found()), "on": s.id in on, **login})
+        login = {"help": s.login, "settings": []} if isinstance(s.login, str) else s.login
+        fields = [{**field, "value": None if field["secret"] else setting(field["name"])} for field in login["settings"]]
+        out.append({"id": s.id, "name": s.name, "found": bool(s.found()), "on": s.id in on, "help": login["help"],
+                    "settings": fields})
     return sorted(out, key=lambda s: (not s["on"], not s["found"], s["name"].lower()))
 
 
@@ -78,3 +88,4 @@ def turn(id, on):
     value = config()
     value["limits"] = sorted({*value.get("limits", []), id} if on else {*value.get("limits", [])} - {id})
     save_config(value)
+    save_cache({other: old for other, old in load_cache().items() if other != id})  # A new key must be tried at once.

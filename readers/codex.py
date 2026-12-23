@@ -2,6 +2,7 @@
 import json
 
 from common import epoch, folder
+
 from .common import Reader, prompt_text, session
 
 try:
@@ -26,7 +27,7 @@ def codex_parent(meta):
 
 
 def parse(path):
-    out = session([], thread=None, parent=None)
+    out = session([])
     model, previous, speed = "unknown", None, 1
     responses, compactions, counted = {}, [], set()
 

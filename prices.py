@@ -8,7 +8,7 @@ import re
 import time
 import urllib.request
 
-from common import DATA, HERE
+from common import DATA, HERE, save
 
 URL = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
 SHIPPED, LATEST = HERE / "prices.json", DATA / "prices.json"
@@ -51,10 +51,7 @@ def load():
             text = json.dumps(download())
         except (OSError, ValueError):
             text = (LATEST if LATEST.exists() else SHIPPED).read_text()
-        DATA.mkdir(exist_ok=True)
-        tmp = LATEST.with_suffix(".tmp")
-        tmp.write_text(text)
-        tmp.replace(LATEST)
+        save(LATEST, text)
     return json.loads(LATEST.read_text())["models"]
 
 

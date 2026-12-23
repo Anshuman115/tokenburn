@@ -8,26 +8,25 @@ from collections import defaultdict
 from datetime import datetime
 
 import limits
-from collect import count_requests, log_files, parse
-from common import config, save_config
+from collect import count_requests, log_files, parse, parse_changed, sessions_of
+from common import DATA, config, save_config
 
 HOUR = 3600
+RECENT = DATA / "recent.pickle"
 
 
 def recent_logs(since):
-    """Only logs written since then can hold requests from it. A forked Codex thread also needs the logs it copied."""
-    logs = list(log_files())
-
-    def read(jobs):
-        return [(cli, path, s) for (cli, path, _), sessions, _ in map(parse, jobs) for s in sessions or []]
-
-    files = read(j for j in logs if j[2][1] / 1e9 >= since)
-    threads = {parsed["thread"] for cli, _, parsed in files if cli == "Codex"}
+    """Only logs written since then can hold requests from it. A forked thread also needs the logs it copied."""
+    logs = list(log_files([]))
+    recent = [j for j in logs if j[2][1] / 1e9 >= since]
+    files = sessions_of(parse_changed(recent, RECENT, keep=False))
+    threads = {(cli, parsed["thread"]) for cli, _, parsed in files}
     for cli, _, parsed in files:  # Grows while it runs, to reach the parents of parents.
-        parent = parsed.get("parent") if cli == "Codex" else None
-        if parent and parent not in threads:
-            threads.add(parent)
-            files += read(j for j in logs if j[0] == "Codex" and parent in j[1])
+        parent = parsed["parent"]
+        if parent and (cli, parent) not in threads:
+            threads.add((cli, parent))
+            found = [j for j in logs if j[0] == cli and parent in j[1]]
+            files += [(cli, path, s) for (cli, path, _), sessions, _ in map(parse, found) for s in sessions or []]
     return files
 
 

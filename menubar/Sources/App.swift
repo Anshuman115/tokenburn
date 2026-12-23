@@ -18,16 +18,15 @@ enum BarTitle: String, CaseIterable {
         case .today: return "$\(Int(status.todayCost.rounded()))"
         case .hour: return "$\(Int(status.hourCost.rounded()))/h"
         case .limit:
-            let lowest = status.accounts.filter(\.isSubscription).map(\.lowest).min()
-            return lowest.map { "\(Int(($0 * 100).rounded()))%" } ?? ""
+            return status.tightest.first.map { "\(Int(($0 * 100).rounded()))%" } ?? ""
         case .none: return ""
         }
     }
 }
 
-/// One bar per Claude or Codex account. Its height is the lowest limit left on that account.
+/// One bar per account, up to five with the least left. Its height is the lowest limit left on that account.
 func barIcon(_ status: Status?) -> NSImage {
-    let levels = status.map { $0.accounts.filter(\.isSubscription).map(\.lowest) } ?? []
+    let levels = status?.tightest.prefix(5).map { $0 } ?? []
     let bars = levels.isEmpty ? [0.4, 1, 0.7] : levels
     let size = NSSize(width: Double(bars.count) * 5 - 2, height: 14)
     let image = NSImage(size: size, flipped: false) { _ in
@@ -60,6 +59,7 @@ struct TokenburnApp: App {
             Text(title.text(status))
         }
         .menuBarExtraStyle(.window)
+        Settings { SettingsView(feed: delegate.feed) }
     }
 }
 
@@ -71,6 +71,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         if let flag = CommandLine.arguments.firstIndex(of: "--snapshot") {
             Task {
                 await feed.refresh()
+                await feed.loadSources()
                 snapshot(to: CommandLine.arguments[flag + 1])
                 NSApp.terminate(nil)
             }
@@ -88,18 +89,24 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Image(nsImage: barIcon(feed.status))
                 ForEach(BarTitle.allCases, id: \.self) { Text($0.text(self.feed.status)).padding(.trailing, 12) }
             }
-            let view = NSHostingView(rootView: VStack(alignment: .leading, spacing: 0) {
+            let panel = VStack(alignment: .leading, spacing: 0) {
                 bar.padding(14)
                 Panel(feed: feed)
-            }.background(Color(nsColor: .windowBackgroundColor)))
-            view.appearance = NSAppearance(named: look)
-            view.frame.size = view.fittingSize
-            let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
-            window.contentView = view
-            view.layoutSubtreeIfNeeded()
-            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: "\(path)-\(name).png"))
+            }
+            draw(panel, look, to: "\(path)-\(name).png")
+            draw(SettingsView(feed: feed), look, to: "\(path)-settings-\(name).png")
         }
+    }
+
+    private func draw(_ content: some View, _ look: NSAppearance.Name, to path: String) {
+        let view = NSHostingView(rootView: content.background(Color(nsColor: .windowBackgroundColor)))
+        view.appearance = NSAppearance(named: look)
+        view.frame.size = view.fittingSize
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = view
+        view.layoutSubtreeIfNeeded()
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
     }
 }

@@ -2,6 +2,7 @@
 import json
 
 from common import HOME, clean, epoch, folder
+
 from .common import Reader, prompt_text, session
 
 NAME = "Claude Code"
@@ -37,15 +38,21 @@ def parse(path):
             u = m.get("usage")
             if d.get("type") != "assistant" or not u or m.get("model") == "<synthetic>":
                 continue
+            # Side questions repeat an earlier reply under a new request id, so the message id is the key. Some gateways
+            # send no request id and reuse message ids, or send neither.
+            key = m.get("id") or (path, pos)
+            if not d.get("requestId"):
+                key = key, d.get("sessionId"), d["timestamp"]
             # The main counts leave out calls to the advisor model, which are listed separately.
             calls = [(None, m.get("model"), u)] + [
                 (i, x.get("model"), x) for i, x in enumerate(u.get("iterations") or []) if x.get("type") == "advisor_message"]
+            speed = 2 if u.get("speed") == "fast" else 1  # Fast mode costs twice the standard price.
             for part, model, u in calls:
+                write = u.get("cache_creation_input_tokens") or 0
                 out["rows"].append((
-                    (m.get("id"), d.get("requestId"), part), pos, epoch(d["timestamp"]), "anthropic", model or "unknown", None,
-                    [u.get(k) or 0 for k in ("input_tokens", "output_tokens", "cache_read_input_tokens",
-                                             "cache_creation_input_tokens")],
-                    None, (u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens", 0), 1))
+                    (key, part), pos, epoch(d["timestamp"]), "anthropic", model or "unknown", None,
+                    [*(u.get(k) or 0 for k in ("input_tokens", "output_tokens", "cache_read_input_tokens")), write],
+                    None, min((u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0, write), speed))
     return [out]
 
 

@@ -1,4 +1,3 @@
-import ServiceManagement
 import SwiftUI
 
 enum Format {
@@ -27,19 +26,22 @@ enum Format {
 struct Panel: View {
     let feed: Feed
     var now = Date.now
-    @AppStorage("title") private var title = BarTitle.today
     @Environment(\.openURL) private var openURL
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let status = feed.status {
                 Burn(status: status)
-                ForEach(Array(status.accounts.enumerated()), id: \.offset) { _, account in
-                    Divider()
-                    AccountRow(account: account, now: now)
+                // A menu taller than the screen cannot be used, so a long list scrolls.
+                if status.accounts.map(\.windows.count).reduce(status.accounts.count * 2, +) > 24 {
+                    ScrollView { accounts(status) }.frame(height: 520)
+                } else {
+                    accounts(status)
                 }
-                if let problem = status.limitsError {
-                    Problem(text: "Limits did not update: \(problem)")
+                if status.accounts.isEmpty {
+                    Divider()
+                    Text("Choose the subscriptions to check in Settings.").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             } else if feed.error == nil {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 80)
@@ -50,6 +52,16 @@ struct Panel: View {
         }
         .padding(14)
         .frame(width: 330)
+    }
+
+    private func accounts(_ status: Status) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(status.accounts.enumerated()), id: \.offset) { _, account in
+                Divider()
+                AccountRow(account: account, now: now)
+            }
+            ForEach(status.problems, id: \.name) { Problem(text: "\($0.name): \($0.text)") }
+        }
     }
 
     private var footer: some View {
@@ -65,17 +77,16 @@ struct Panel: View {
                 Text("Updated \(status.generated.formatted(date: .omitted, time: .shortened))")
                     .foregroundStyle(.secondary)
             }
-            Button { Task { await feed.refresh() } } label: { Image(systemName: "arrow.clockwise") }
+            Button { Task { await feed.refresh(force: true) } } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(.borderless)
                 .disabled(feed.loading)
                 .help("Refresh")
                 .accessibilityLabel("Refresh")
             Menu {
-                Picker("Show in menu bar", selection: $title) {
-                    ForEach(BarTitle.allCases, id: \.self) { Text($0.label) }
+                Button("Settings…") {
+                    NSApp.activate()
+                    openSettings()
                 }
-                LoginToggle()
-                Divider()
                 Button("Quit tokenburn") { NSApp.terminate(nil) }
             } label: {
                 Image(systemName: "gearshape")
@@ -83,7 +94,7 @@ struct Panel: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .accessibilityLabel("Settings")
+            .accessibilityLabel("More")
         }
         .font(.system(size: 11))
     }
@@ -143,8 +154,8 @@ private struct AccountRow: View {
                 WindowRow(window: window, now: now)
             }
             if !account.resets.isEmpty { savedResets }
-            if let fetched = account.fetchedAt, now.timeIntervalSince(fetched) > 1800 {
-                Text("Limits are \(Format.span(to: now, from: fetched)) old").foregroundStyle(.secondary)
+            if now.timeIntervalSince(account.fetchedAt) > 1800 {
+                Text("Limits are \(Format.span(to: now, from: account.fetchedAt)) old").foregroundStyle(.secondary)
             }
         }
         .font(.system(size: 11))
@@ -167,7 +178,7 @@ private struct WindowRow: View {
     let window: Status.Window
     let now: Date
 
-    private var color: Color { window.left < 0.1 ? .red : window.left < 0.25 ? .orange : .primary.opacity(0.75) }
+    private func color(_ left: Double) -> Color { left < 0.1 ? .red : left < 0.25 ? .orange : .primary.opacity(0.75) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -175,39 +186,42 @@ private struct WindowRow: View {
                 Text(window.name)
                 Spacer()
                 Text(detail).foregroundStyle(.secondary).help(window.resetsAt.map { "Resets \(Format.moment($0))" } ?? "")
-                Text(window.money ?? "\(Int((window.left * 100).rounded()))% left")
+                Text(window.money ?? window.left.map { "\(Int(($0 * 100).rounded()))% left" } ?? "")
                     .fontWeight(.medium)
                     .frame(minWidth: 58, alignment: .trailing)
                     .layoutPriority(1)
             }
             .monospacedDigit()
             .lineLimit(1)
-            GeometryReader { box in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.quaternary)
-                    if window.left > 0 {
-                        Capsule().fill(color).frame(width: max(5, box.size.width * window.left))
-                    }
-                    if let pace = window.evenPace(at: now) {
-                        Rectangle().fill(.background).frame(width: 4)
-                            .overlay(Rectangle().fill(.secondary).frame(width: 1.5))
-                            .offset(x: (box.size.width - 4) * pace)
+            if let left = window.left {
+                GeometryReader { box in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.quaternary)
+                        if left > 0 {
+                            Capsule().fill(color(left)).frame(width: max(5, box.size.width * left))
+                        }
+                        if let pace = window.evenPace(at: now) {
+                            Rectangle().fill(.background).frame(width: 4)
+                                .overlay(Rectangle().fill(.secondary).frame(width: 1.5))
+                                .offset(x: (box.size.width - 4) * pace)
+                        }
                     }
                 }
+                .frame(height: 5)
+                .help("The line marks what would be left at an even pace")
             }
-            .frame(height: 5)
-            .help("The line marks what would be left at an even pace")
         }
         .accessibilityElement(children: .combine)
     }
 
     private var detail: String {
-        if let end = window.runsOut(at: now) { return "out in \(Format.span(to: end, from: now)), \(resets)" }
+        // A money or request count takes the room that the run-out time would need.
+        if window.money == nil, let end = window.runsOut(at: now) { return "out in \(Format.span(to: end, from: now)), \(resets)" }
         return resets
     }
 
     private var resets: String {
-        guard let date = window.resetsAt else { return "not started" }
+        guard let date = window.resetsAt else { return window.left == 1 && window.money == nil ? "not started" : "" }
         return date > now ? "resets in \(Format.span(to: date, from: now))" : "reset due"
     }
 }
@@ -223,13 +237,3 @@ private struct Problem: View {
     }
 }
 
-private struct LoginToggle: View {
-    @State private var on = SMAppService.mainApp.status == .enabled
-
-    var body: some View {
-        Toggle("Open at login", isOn: Binding(get: { on }, set: { wanted in
-            try? wanted ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
-            on = SMAppService.mainApp.status == .enabled
-        }))
-    }
-}

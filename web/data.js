@@ -11,7 +11,7 @@ export function decode(raw) {
   const col = {}, ids = {};
   const names = { ...raw.dims, dow: DOW, hour: Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`) };
   for (const d of Object.keys(names)) {
-    col[d] = new Uint16Array(n);
+    col[d] = new Uint32Array(n);
     ids[d] = new Map(names[d].map((name, i) => [name, i]));
   }
   const t = new Float64Array(n);
@@ -31,7 +31,7 @@ export function decode(raw) {
       v.cost[i] += usd[k][i] = r[12 + k];
     }
   });
-  const cube = { n, t, v, tok, usd, col, ids, names, titles: raw.titles, generated: raw.generated,
+  const cube = { n, t, v, tok, usd, col, ids, names, titles: raw.titles, problems: raw.problems, generated: raw.generated,
     bucketMs: raw.bucketMs, start: startOf(n ? t[0] : Date.now(), "day"), rank: {} };
   const all = Array.from({ length: n }, (_, i) => i);
   for (const d of FLOW) cube.rank[d] = new Map(group(cube, all, d, "cost").map(([id], i) => [id, i]));

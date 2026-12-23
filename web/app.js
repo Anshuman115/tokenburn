@@ -109,6 +109,8 @@ function render() {
   heat($("heat"), { ...view, onCell: pickTime });
   mix($("mix"), view);
   sessions();
+  const unread = Object.entries(cube.problems);
+  $("problems").textContent = unread.length ? `Some logs could not be read, so their use is missing: ${unread.map(([cli, count]) => `${cli} (${count})`).join(", ")}. Run collect.py to see why.` : "";
 }
 
 function figures() {

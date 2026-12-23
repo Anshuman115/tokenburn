@@ -2,12 +2,15 @@
 import json
 import os
 import re
-from datetime import datetime
+import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).parent
 DATA = HERE / "data"
 HOME = Path.home()
+MAKERS = (("claude|opus|sonnet|haiku", "anthropic"), (r"gpt|(^|/)o[134](-|$)", "openai"), ("gemini", "google"),
+          ("grok", "xai"), ("deepseek", "deepseek"))
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "tokenburn/config.json"
 
 
@@ -19,13 +22,17 @@ def config():
         return {}
 
 
+def save(path, data):
+    """Replace a file in one step. Session titles and API keys are private, so only this user may read it."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as fh:
+        fh.write(data if isinstance(data, bytes) else data.encode())
+    tmp.replace(path)
+
+
 def save_config(value):
-    """Settings can hold API keys, so only this user may read the file."""
-    CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    tmp = CONFIG.with_suffix(".tmp")
-    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
-        json.dump(value, fh, indent=1)
-    tmp.replace(CONFIG)
+    save(CONFIG, json.dumps(value, indent=1))
 
 
 def setting(name, default=None):
@@ -60,8 +67,46 @@ def epoch(value):
     return value
 
 
+def utc(text):
+    """epoch() for time text that is in UTC but may not say so, as SQLite's CURRENT_TIMESTAMP does not."""
+    when = datetime.fromisoformat(text)
+    return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def maker(model, default="unknown"):
+    """Who makes a model, for tools that do not log who served it."""
+    return next((name for pattern, name in MAKERS if re.search(pattern, model.lower())), default)
+
+
+def json_lines(path):
+    """The JSON objects of a log. A line that is still being written, or was cut off, is skipped."""
+    with open(path, "rb") as fh:
+        for line in fh:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(entry, dict):
+                yield entry
+
+
+def database(path):
+    """Open a tool's SQLite file without ever changing it. Rows can be read by column name."""
+    # Even a read-only open leaves -wal and -shm files behind, unless SQLite is told that nobody is writing.
+    recent = Path(f"{path}-wal")
+    mode = "mode=ro" if recent.exists() and recent.stat().st_size else "immutable=1"
+    db = sqlite3.connect(f"{Path(path).absolute().as_uri()}?{mode}", uri=True, timeout=5)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def columns(db, table):
+    """The names of a table's columns, or nothing if there is no such table. Tools add tables and columns over time."""
+    return {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}
+
+
 def clean(text, limit=90):
-    """Drop icon-font glyphs and emoji prefixes, collapse whitespace."""
-    text = re.sub(r"[\ue000-\uf8ff\U000f0000-\U0010ffff\U0001f000-\U0001faff\u2600-\u27bf\ufe0f]", "", text or "")
+    """Drop icon-font glyphs, emoji and broken characters, collapse whitespace."""
+    text = re.sub(r"[\ud800-\udfff\ue000-\uf8ff\U000f0000-\U0010ffff\U0001f000-\U0001faff\u2600-\u27bf\ufe0f]", "", text or "")
     text = re.sub(r"\s+", " ", text).strip()
     return text[: limit - 1] + "…" if len(text) > limit else text

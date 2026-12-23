@@ -2,8 +2,8 @@
 # Builds menubar/build/Tokenburn.app. It runs this repo's status.py, so rebuild it if you move the repo.
 set -eu
 cd "$(dirname "$0")"
-python=$(python3 -c 'import sys, compression.zstd; print(sys.executable)') || {
-    echo "Needs Python 3.14 or later as python3" >&2
+python=$(python3 -c 'import sys; assert sys.version_info >= (3, 11); print(sys.executable)' 2>/dev/null) || {
+    echo "Needs Python 3.11 or later as python3" >&2
     exit 1
 }
 app=build/Tokenburn.app
