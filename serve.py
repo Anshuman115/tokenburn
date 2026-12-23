@@ -1,5 +1,6 @@
 """Serve the dashboard on localhost."""
 import argparse
+import json
 import threading
 import webbrowser
 from contextlib import suppress
@@ -8,13 +9,13 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 from collect import collect
 from common import DATA, HERE
+from status import status
 
 collecting = threading.Lock()
+checking = threading.Lock()
 
 
 class Handler(SimpleHTTPRequestHandler):
-    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".woff2": "font/woff2"}
-
     @property
     def hosts(self):
         port = self.server.server_port
@@ -28,8 +29,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(403)
         return False
 
-    def send_usage(self):
-        body = (DATA / "usage.json").read_bytes()
+    def send_json(self, body):
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -40,10 +40,14 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.local():
             return
         if self.path == "/usage.json":
-            with collecting:
-                if not (DATA / "usage.json").exists():
+            if not (DATA / "usage.json").exists():
+                with collecting:
                     collect()
-            self.send_usage()
+            self.send_json((DATA / "usage.json").read_bytes())
+        elif self.path == "/status.json":
+            with checking:
+                body = json.dumps(status()).encode()
+            self.send_json(body)
         else:
             super().do_GET()
 
@@ -55,7 +59,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         with collecting:
             collect()
-        self.send_usage()
+        self.send_json((DATA / "usage.json").read_bytes())
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache")

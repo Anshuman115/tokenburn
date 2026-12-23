@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 
 enum Format {
@@ -23,62 +24,98 @@ enum Format {
     }
 }
 
+/// The colors the dashboard uses, in the same order.
+private let palette: [Color] = [.blue, .orange, .green, .purple, .yellow, .pink, .teal]
+
+/// The system red is too dark on dark glass.
+private let warning = Color(nsColor: NSColor(name: nil) { look in
+    look.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(red: 1, green: 0.6, blue: 0.56, alpha: 1) : NSColor(red: 0.75, green: 0.1, blue: 0.1, alpha: 1)
+})
+
+private func percent(_ left: Double) -> String { "\(Int((left * 100).rounded()))%" }
+
+/// Everything is one line until it is clicked. Only one line is open at a time, so the panel stays short.
 struct Panel: View {
     let feed: Feed
     var now = Date.now
+    @State var open: String?
     @Environment(\.openURL) private var openURL
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 4) {
             if let status = feed.status {
-                Burn(status: status)
+                line("today") { TodayLine(status: status) } more: { TodayMore(status: status) }
                 // A menu taller than the screen cannot be used, so a long list scrolls.
-                if status.accounts.map(\.windows.count).reduce(status.accounts.count * 2, +) > 24 {
-                    ScrollView { accounts(status) }.frame(height: 520)
+                if status.accounts.count > 8 {
+                    ScrollView { accounts(status) }.frame(height: 480)
                 } else {
                     accounts(status)
                 }
-                if status.accounts.isEmpty {
-                    Divider()
-                    Text("Choose the subscriptions to check in Settings.").font(.system(size: 11)).foregroundStyle(.secondary)
-                }
+                if status.accounts.isEmpty { Note(text: "Choose the subscriptions to check in Settings.", icon: "gearshape") }
+                ForEach(status.problems, id: \.name) { Note(text: "\($0.name): \($0.text)") }
             } else if feed.error == nil {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 80)
             }
-            if let error = feed.error { Problem(text: "Could not read usage: \(error)") }
-            Divider()
+            if let error = feed.error { Note(text: "Could not read usage: \(error)") }
             footer
         }
-        .padding(14)
-        .frame(width: 330)
+        .padding(10)
+        .frame(width: 320)
     }
 
     private func accounts(_ status: Status) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ForEach(Array(status.accounts.enumerated()), id: \.offset) { _, account in
-                Divider()
-                AccountRow(account: account, now: now)
+        VStack(spacing: 4) {
+            ForEach(Array(status.accounts.enumerated()), id: \.offset) { index, account in
+                line("\(index)") {
+                    AccountLine(account: account, now: now, color: palette[index % palette.count])
+                } more: {
+                    AccountMore(account: account, now: now, color: palette[index % palette.count])
+                }
             }
-            ForEach(status.problems, id: \.name) { Problem(text: "\($0.name): \($0.text)") }
         }
     }
 
+    private func line(_ id: String, @ViewBuilder _ short: () -> some View, @ViewBuilder more: () -> some View) -> some View {
+        let isOpen = open == id
+        return VStack(alignment: .leading, spacing: 12) {
+            Button {
+                withAnimation(.snappy(duration: 0.25)) { open = isOpen ? nil : id }
+            } label: {
+                HStack(spacing: 10) {
+                    short()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(isOpen ? "Shows less" : "Shows more")
+            if isOpen { more().transition(.opacity) }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .modifier(Glass(on: isOpen))
+    }
+
     private var footer: some View {
-        HStack(spacing: 10) {
-            Button("Open dashboard") {
+        HStack(spacing: 12) {
+            Button("Dashboard") {
                 Task {
                     await feed.startDashboard()
                     openURL(Feed.dashboard)
                 }
             }
+            .buttonStyle(.plain)
+            .fontWeight(.semibold)
             Spacer()
             if let status = feed.status {
-                Text("Updated \(status.generated.formatted(date: .omitted, time: .shortened))")
-                    .foregroundStyle(.secondary)
+                Text(status.generated.formatted(date: .omitted, time: .shortened)).foregroundStyle(.secondary).help("Last updated")
             }
             Button { Task { await feed.refresh(force: true) } } label: { Image(systemName: "arrow.clockwise") }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .disabled(feed.loading)
                 .help("Refresh")
                 .accessibilityLabel("Refresh")
@@ -91,149 +128,233 @@ struct Panel: View {
             } label: {
                 Image(systemName: "gearshape")
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel("More")
         }
-        .font(.system(size: 11))
+        .font(.system(size: 12))
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
     }
 }
 
-private struct Burn: View {
+/// The open line sits on its own piece of glass. Macs older than macOS 26 get the plain material.
+private struct Glass: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        if !on {
+            content
+        } else if #available(macOS 26, *) {
+            // Behind the content, because glass recolors whatever it is put on.
+            content.background { Color.clear.glassEffect(.regular, in: shape) }
+        } else {
+            content.background(.regularMaterial, in: shape).overlay(shape.strokeBorder(.white.opacity(0.15)))
+        }
+    }
+}
+
+// MARK: - Today
+
+private struct TodayLine: View {
     let status: Status
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(Format.dollars(status.todayCost)).font(.system(size: 24, weight: .semibold))
-                Text("today").foregroundStyle(.secondary)
-                Spacer()
-                Text(Format.dollars(status.hourCost)).fontWeight(.semibold)
-                Text("last hour").foregroundStyle(.secondary)
-            }
-            .font(.system(size: 12))
-            .monospacedDigit()
-            .help("\(Format.tokens(status.todayTokens)) tokens today, \(Format.tokens(status.hourTokens)) in the last hour, at API prices")
+        VStack(alignment: .leading, spacing: 1) {
+            Text(Format.dollars(status.todayCost)).font(.system(size: 32, weight: .semibold)).tracking(-0.8)
+            Text("burned today").font(.system(size: 12)).foregroundStyle(.secondary)
+        }
+        .monospacedDigit()
+        Spacer()
+    }
+}
 
-            HStack(alignment: .bottom, spacing: 2) {
-                let peak = max(status.hours.max() ?? 0, 0.01)
-                ForEach(Array(status.hours.enumerated()), id: \.offset) { index, cost in
-                    let start = status.generated.addingTimeInterval(Double(index - 24) * 3600)
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(index == 23 ? Color.orange : Color.secondary.opacity(cost > 0 ? 0.55 : 0.2))
-                        .frame(height: max(2, 36 * cost / peak))
-                        .frame(maxWidth: .infinity, maxHeight: 36, alignment: .bottom)
-                        .contentShape(.rect)
-                        .help("\(start.formatted(date: .omitted, time: .shortened)) for one hour: \(Format.dollars(cost))")
+private struct TodayMore: View {
+    let status: Status
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(spacing: 4) {
+                Chart(Array(status.hours.enumerated()), id: \.offset) { hour, cost in
+                    AreaMark(x: .value("Hour", hour), y: .value("Cost", cost))
+                        .foregroundStyle(.linearGradient(colors: [.blue.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom))
+                        .interpolationMethod(.monotone)
+                    LineMark(x: .value("Hour", hour), y: .value("Cost", cost))
+                        .foregroundStyle(.blue)
+                        .interpolationMethod(.monotone)
+                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
                 }
+                .chartXScale(domain: 0...23)
+                .chartXAxis(.hidden)
+                .chartYAxis(.hidden)
+                .frame(height: 56)
+                .accessibilityLabel("Cost for each of the last 24 hours")
+                HStack {
+                    Text("24 hours ago")
+                    Spacer()
+                    Text("now")
+                }
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
             }
-            .accessibilityElement()
-            .accessibilityLabel("Cost per hour over the last 24 hours")
+            Facts(rows: [("Last hour", Format.dollars(status.hourCost)), ("Tokens today", Format.tokens(status.todayTokens)),
+                         ("Tokens in the last hour", Format.tokens(status.hourTokens))])
+            if !status.repos.isEmpty { Facts(title: "Repos today", rows: status.repos.map { ($0.name, Format.dollars($0.cost)) }) }
+            if !status.models.isEmpty { Facts(title: "Models today", rows: status.models.map { ($0.name, Format.dollars($0.cost)) }) }
         }
     }
 }
 
-private struct AccountRow: View {
+private struct Facts: View {
+    var title: String?
+    let rows: [(name: String, value: String)]
+
+    var body: some View {
+        VStack(spacing: 5) {
+            if let title { Text(title).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
+            ForEach(rows, id: \.name) { row in
+                HStack {
+                    Text(row.name).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Text(row.value).fontWeight(.medium).monospacedDigit()
+                }
+            }
+        }
+        .font(.system(size: 12))
+    }
+}
+
+// MARK: - Accounts
+
+private struct AccountLine: View {
     let account: Status.Account
     let now: Date
+    let color: Color
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(account.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).help(account.account)
-                if !account.account.isEmpty {
-                    Text("\(account.provider) \(account.plan)").foregroundStyle(.secondary).lineLimit(1)
+        let tightest = account.windows.filter { $0.left != nil }.min { $0.left! < $1.left! }
+        let soon = account.resets.first?.expiresAt.map { $0.timeIntervalSince(now) < 3 * 86400 } ?? false
+        Ring(left: tightest?.left, color: color)
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 5) {
+                Text(account.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                if soon {
+                    Image(systemName: "arrow.counterclockwise.circle.fill").font(.system(size: 11)).foregroundStyle(.orange)
+                        .help("A saved reset expires soon")
                 }
-                Spacer()
-                if let cost = account.todayCost {
-                    Text(Format.dollars(cost)).monospacedDigit().help("Used today on this account, at API prices")
-                }
             }
-            ForEach(Array(account.windows.enumerated()), id: \.offset) { _, window in
-                WindowRow(window: window, now: now)
-            }
-            if !account.resets.isEmpty { savedResets }
-            if now.timeIntervalSince(account.fetchedAt) > 1800 {
-                Text("Limits are \(Format.span(to: now, from: account.fetchedAt)) old").foregroundStyle(.secondary)
-            }
+            Text(tightest.map(detail) ?? account.windows.first?.name ?? account.provider)
+                .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
         }
-        .font(.system(size: 11))
+        Spacer(minLength: 4)
+        if let left = tightest?.left {
+            Text(percent(left)).font(.system(size: 17, weight: .semibold)).monospacedDigit().foregroundStyle(left < 0.1 ? warning : .primary)
+        } else if let money = account.windows.first?.money {
+            Text(money).font(.system(size: 12, weight: .medium))
+        }
     }
 
-    private var savedResets: some View {
-        let next = account.resets.first?.expiresAt
-        let soon = next.map { $0.timeIntervalSince(now) < 3 * 86400 } ?? false
-        return HStack(spacing: 5) {
-            Image(systemName: "arrow.counterclockwise.circle.fill").foregroundStyle(soon ? .orange : .secondary)
-            Text(account.resets.count == 1 ? "1 saved reset" : "\(account.resets.count) saved resets").fontWeight(.medium)
-            if let next {
-                Text("expires in \(Format.span(to: next, from: now))").foregroundStyle(.secondary).help(Format.moment(next))
-            }
-        }
+    private func detail(_ window: Status.Window) -> String {
+        guard let reset = window.resetsAt, reset > now else { return window.name }
+        return "\(window.name), resets in \(Format.span(to: reset, from: now))"
     }
 }
 
-private struct WindowRow: View {
-    let window: Status.Window
-    let now: Date
-
-    private func color(_ left: Double) -> Color { left < 0.1 ? .red : left < 0.25 ? .orange : .primary.opacity(0.75) }
+private struct Ring: View {
+    let left: Double?
+    let color: Color
+    var size: CGFloat = 27
+    var line: CGFloat = 5
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(window.name)
-                Spacer()
-                Text(detail).foregroundStyle(.secondary).help(window.resetsAt.map { "Resets \(Format.moment($0))" } ?? "")
-                Text(window.money ?? window.left.map { "\(Int(($0 * 100).rounded()))% left" } ?? "")
-                    .fontWeight(.medium)
-                    .frame(minWidth: 58, alignment: .trailing)
-                    .layoutPriority(1)
+        ZStack {
+            Circle().stroke(.quaternary, lineWidth: line)
+            if let left, left > 0 {
+                Circle().trim(from: 0, to: left).stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round)).rotationEffect(.degrees(-90))
             }
-            .monospacedDigit()
-            .lineLimit(1)
-            if let left = window.left {
-                GeometryReader { box in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(.quaternary)
-                        if left > 0 {
-                            Capsule().fill(color(left)).frame(width: max(5, box.size.width * left))
-                        }
-                        if let pace = window.evenPace(at: now) {
-                            Rectangle().fill(.background).frame(width: 4)
-                                .overlay(Rectangle().fill(.secondary).frame(width: 1.5))
-                                .offset(x: (box.size.width - 4) * pace)
-                        }
-                    }
+        }
+        .frame(width: size, height: size)
+        .padding(line / 2)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct AccountMore: View {
+    let account: Status.Account
+    let now: Date
+    let color: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(account.windows.enumerated()), id: \.offset) { _, window in
+                WindowMore(window: window, now: now, color: color)
+            }
+            Facts(rows: facts)
+            ForEach(Array(account.resets.enumerated()), id: \.offset) { _, reset in
+                Label {
+                    Text(reset.expiresAt.map { "Saved reset, expires in \(Format.span(to: $0, from: now))" } ?? "Saved reset")
+                } icon: {
+                    Image(systemName: "arrow.counterclockwise.circle.fill").foregroundStyle(.orange)
                 }
-                .frame(height: 5)
-                .help("The line marks what would be left at an even pace")
+                    .help(reset.expiresAt.map(Format.moment) ?? "")
+            }
+        }
+        .font(.system(size: 12))
+    }
+
+    private var facts: [(name: String, value: String)] {
+        var out: [(name: String, value: String)] = []
+        if let cost = account.todayCost { out.append(("Burned today", Format.dollars(cost))) }
+        let plan = "\(account.provider) \(account.plan)".trimmingCharacters(in: .whitespaces)
+        if plan != account.name { out.append(("Plan", plan)) }
+        out.append(("Checked", now.timeIntervalSince(account.fetchedAt) < 60 ? "just now" : "\(Format.span(to: now, from: account.fetchedAt)) ago"))
+        return out
+    }
+}
+
+private struct WindowMore: View {
+    let window: Status.Window
+    let now: Date
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Ring(left: window.left, color: color, size: 18, line: 3.5)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack {
+                    Text(window.name).fontWeight(.medium)
+                    Spacer()
+                    Text(window.money ?? window.left.map { "\(percent($0)) left" } ?? "").fontWeight(.medium).monospacedDigit()
+                }
+                if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.secondary) }
             }
         }
         .accessibilityElement(children: .combine)
     }
 
-    private var detail: String {
-        // A money or request count takes the room that the run-out time would need.
-        if window.money == nil, let end = window.runsOut(at: now) { return "out in \(Format.span(to: end, from: now)), \(resets)" }
-        return resets
-    }
-
-    private var resets: String {
-        guard let date = window.resetsAt else { return window.left == 1 && window.money == nil ? "not started" : "" }
-        return date > now ? "resets in \(Format.span(to: date, from: now))" : "reset due"
+    private var detail: String? {
+        guard let reset = window.resetsAt else { return window.left == 1 && window.money == nil ? "Not started" : nil }
+        guard reset > now else { return "Reset due" }
+        let when = "Resets in \(Format.span(to: reset, from: now)), \(Format.moment(reset))"
+        guard let end = window.runsOut(at: now) else { return when }
+        return "\(when)\nAt this speed it runs out in \(Format.span(to: end, from: now))"
     }
 }
 
-private struct Problem: View {
+private struct Note: View {
     let text: String
+    var icon = "exclamationmark.triangle"
 
     var body: some View {
-        Label(text, systemImage: "exclamationmark.triangle")
+        Label(text, systemImage: icon)
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
     }
 }
-

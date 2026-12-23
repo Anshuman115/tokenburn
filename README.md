@@ -5,18 +5,40 @@ See what your AI coding tools use, what it would cost, and how much of each plan
 - **Dashboard:** tokens and cost by tool, provider, account, model, repo, session and time.
 - **Mac menu bar app:** limits, next resets and saved resets for each account, with the cost so far today.
 
-It reads the logs your tools already write. There is no sign-up, no telemetry and nothing to install besides Python. [How it compares](docs/comparison.md) with ten popular projects.
+It reads the logs your tools already write. There is no sign-up and no telemetry. [How it compares](docs/comparison.md) with ten popular projects.
 
-## Start
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.jpg">
+  <img src="docs/dashboard-light.jpg" alt="The dashboard: a list of repos with their cost, a curve of the last 30 days, models, accounts with what is left of each limit, and time of day">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/panel-dark.jpg">
+  <img src="docs/panel-light.jpg" alt="The menu bar panel three times: closed, with one account open, and with today open">
+</picture>
+
+## Download
+
+**[Download Tokenburn for Mac](https://github.com/Anshuman115/tokenburn/releases/latest)** (macOS 14 or later). Open the file and drag Tokenburn to Applications. Nothing else to install: the app brings its own Python.
+
+The app is not signed with an Apple certificate yet, so macOS blocks it the first time:
+
+1. Open Tokenburn, then close the warning with **Done**.
+2. Open **System Settings > Privacy & Security** and scroll down to Security.
+3. Click **Open Anyway** next to Tokenburn and confirm.
+
+You do this once for each version you install. The app is built for Apple silicon and Intel, but has only been tested on Apple silicon.
+
+Tokenburn sits in the menu bar. Click the total or an account to see more of it, and **Dashboard** to open the dashboard in your browser.
+
+## Run it from the source
 
 ```sh
-python3 serve.py        # opens http://localhost:4777
+python3 serve.py        # opens the dashboard at http://localhost:4777
 menubar/build.sh        # builds menubar/build/Tokenburn.app
 ```
 
-Drag the app to Applications. It runs the scripts in this folder, so build it again if you move the folder.
-
-You need Python 3.11 or later. Python 3.14 also reads compressed logs, which newer Codex versions write. The app needs macOS 14 and the Xcode command line tools. The dashboard has been tested on macOS only.
+The dashboard needs only Python 3.11 or later. Python 3.14 also reads compressed logs, which newer Codex versions write. It has been tested on macOS only. Building the app needs the Xcode command line tools.
 
 ## What it supports
 
@@ -56,10 +78,10 @@ python3 status.py --on openrouter
 
 ## Using the dashboard
 
-- Drag across the bars to zoom in. Click one bar to open that period.
-- Drag the window on the small history strip to move the range.
-- Click any name, weekday or hour to filter by it. Click again to remove it.
-- Click a flow heading to pick several values.
+- The list on the left shows repos. Click its heading to list models, accounts, tools or providers instead.
+- Click anything to see only that: a repo, a model, an account, an hour, a weekday. Click it again to undo.
+- Drag across the curve to zoom in, or click a point to open that day.
+- **Sessions** lists the sessions behind the numbers. Click one to see it alone.
 - The browser's Back button undoes any change, and every view has its own link.
 
 ## Where the numbers come from
@@ -72,7 +94,7 @@ python3 status.py --on openrouter
 - **Claude Code** logs name no account. tokenburn notes which login is in use each time it runs. Use from before the first note goes to the first login it saw.
 - **History stays** when a tool deletes an old log. Rows that a tool deletes inside its own database are lost.
 
-Usage data stays in `data/` on your computer. The server answers only this computer.
+Usage data stays on your computer, in `~/Library/Application Support/tokenburn` (`~/.local/share/tokenburn` on Linux, `%APPDATA%\tokenburn` on Windows). The server answers only this computer.
 
 ## Adding a tool or plan
 
@@ -86,6 +108,19 @@ Then run the checks:
 ```sh
 python3 -m unittest discover -s tests -t .
 uvx ruff check .
+```
+
+## Making a release
+
+```sh
+menubar/release.sh      # builds menubar/build/Tokenburn-<version>.dmg
+```
+
+With an Apple Developer ID certificate the same script signs the app and has Apple check it, so nobody has to click Open Anyway:
+
+```sh
+xcrun notarytool store-credentials tokenburn    # once: asks for your Apple ID, team and app password
+IDENTITY="Developer ID Application: Your Name (TEAMID)" menubar/release.sh
 ```
 
 ## Licence

@@ -30,6 +30,11 @@ struct Status: Decodable, Sendable {
         var id: String { "\(provider)|\(account)" }
     }
 
+    struct Named: Decodable, Sendable {
+        let name: String
+        let cost: Double
+    }
+
     struct Problem: Decodable, Sendable {
         let name: String
         let text: String
@@ -41,6 +46,9 @@ struct Status: Decodable, Sendable {
     let hourCost: Double
     let hourTokens: Double
     let hours: [Double]
+    /// What cost the most today.
+    let repos: [Named]
+    let models: [Named]
     let accounts: [Account]
     let problems: [Problem]
 
@@ -102,8 +110,6 @@ final class Feed {
     private(set) var error: String?
     private(set) var loading = false
 
-    private let repo = Bundle.main.object(forInfoDictionaryKey: "TBRepo") as? String ?? ""
-    private let python = Bundle.main.object(forInfoDictionaryKey: "TBPython") as? String ?? ""
     private var server: Process?
 
     static let dashboard = URL(string: "http://localhost:4777")!
@@ -169,8 +175,8 @@ final class Feed {
             if (try? await URLSession.shared.data(from: Self.dashboard)) != nil { return }
             if attempt == 0 {
                 let process = Process()
-                process.executableURL = URL(filePath: python)
-                process.arguments = ["\(repo)/serve.py", "--no-open"]
+                process.executableURL = Self.python
+                process.arguments = Self.running("serve.py") + ["--no-open"]
                 process.standardOutput = FileHandle.nullDevice
                 process.standardError = FileHandle.nullDevice
                 try? process.run()
@@ -195,14 +201,21 @@ final class Feed {
     }
 
     private func script(_ arguments: [String], input: String? = nil) async throws -> Data {
-        try await Self.output(python, ["\(repo)/status.py"] + arguments, input)
+        try await Self.output(Self.running("status.py") + arguments, input)
     }
 
-    nonisolated private static func output(_ command: String, _ arguments: [String], _ input: String?) async throws -> Data {
+    nonisolated private static let python = Bundle.main.resourceURL!.appending(path: "python/bin/python3.15")
+
+    /// Ignores the person's own Python settings and packages, and writes nothing inside the signed app.
+    nonisolated private static func running(_ script: String) -> [String] {
+        ["-E", "-s", "-B", Bundle.main.resourceURL!.appending(path: "tokenburn/\(script)").path]
+    }
+
+    nonisolated private static func output(_ arguments: [String], _ input: String?) async throws -> Data {
         try await withCheckedThrowingContinuation { done in
             DispatchQueue.global(qos: .utility).async {
                 let process = Process(), out = Pipe(), errors = Pipe(), keys = Pipe()
-                process.executableURL = URL(filePath: command)
+                process.executableURL = python
                 process.arguments = arguments
                 process.standardInput = input == nil ? FileHandle.nullDevice : keys
                 process.standardOutput = out

@@ -50,8 +50,8 @@ AI gateways such as new-api are also left out. They sell or route model calls.
 | tokscale | Price sources, number of tools | More tools, long-prompt prices, waiting longer after each failed check |
 | Quotio | Identifying an account by id and workspace | Volcengine, Crof and other checks, keeping the last good reading |
 | token-monitor | Several computers at once, live updates | Checks for Asian providers |
-| OpenUsage | Menu bar design, alerts | Even-pace mark on each bar, one shared limit on Claude checks |
-| Claude-Usage-Tracker | Icon styles, account switching | Even-pace mark, one alert for each limit until it resets |
+| OpenUsage | Menu bar design, alerts | One shared limit on Claude checks |
+| Claude-Usage-Tracker | Icon styles, account switching | One alert for each limit until it resets |
 
 ## What we do differently
 
@@ -96,7 +96,7 @@ Reddit blocked full page reads, so these points come from search previews of the
 
 ## What we can still pick up
 
-1. A signed release, so nobody has to build the app.
+1. A release signed by Apple, so nobody has to click Open Anyway.
 2. A chart of each limit over time (Quotio, codeburn).
 3. Reading only the new end of a growing log (agentsview).
 4. A tray app for Windows and Linux. The dashboard already works there in principle, but it has only been tested on macOS.

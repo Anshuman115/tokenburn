@@ -4,7 +4,7 @@ import json
 import os
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 
 import limits
@@ -34,7 +34,8 @@ def burn(now):
     since = now - 24 * HOUR
     midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     hours, today, last_hour, accounts = [0] * 24, [0, 0], [0, 0], defaultdict(dict)
-    for when, _, provider, account, *_, tokens, cost in count_requests(recent_logs(since), since)[0]:
+    repos, models = Counter(), Counter()
+    for when, _, provider, account, model, repo, _, tokens, cost in count_requests(recent_logs(since), since)[0]:
         amount = sum(cost), sum(tokens)
         hours[min(int((when - since) // HOUR), 23)] += amount[0]
         for total, start in ((today, midnight), (last_hour, now - HOUR)):
@@ -43,8 +44,11 @@ def burn(now):
                 total[1] += amount[1]
         if when >= midnight:
             accounts[provider][account] = accounts[provider].get(account, 0) + amount[0]
+            repos[repo] += amount[0]
+            models[model] += amount[0]
+    top = [[{"name": name, "cost": cost} for name, cost in total.most_common(3) if cost] for total in (repos, models)]
     return {"todayCost": today[0], "todayTokens": today[1], "hourCost": last_hour[0], "hourTokens": last_hour[1],
-            "hours": hours}, accounts
+            "hours": hours, "repos": top[0], "models": top[1]}, accounts
 
 
 def add_costs(reports, burned):

@@ -1,6 +1,6 @@
 """Model prices from LiteLLM's public list, in dollars per million tokens.
 
-prices.json is the copy that ships with tokenburn. A newer copy is downloaded once a day to data/prices.json.
+prices.json is the copy that ships with tokenburn. A newer copy is downloaded once a day to the data folder.
 Run this file to update the shipped copy.
 """
 import json

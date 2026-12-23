@@ -1,4 +1,4 @@
-"""Turn the session logs of every coding agent on this machine into one small usage cube (data/usage.json).
+"""Turn the session logs of every coding agent on this machine into one small usage cube (usage.json).
 
 Reads logs only. Never reads credential secrets: from omp's agent.db it selects ids and identities.
 """

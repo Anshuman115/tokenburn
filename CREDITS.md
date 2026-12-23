@@ -16,7 +16,9 @@ The formats of most logs and provider answers in tokenburn come from these proje
 
 Prices come from [LiteLLM](https://github.com/BerriAI/litellm): Copyright (c) 2023 Berri AI.
 
-All of them use the MIT licence:
+The Mac app contains [Python](https://www.python.org), built by [python-build-standalone](https://github.com/astral-sh/python-build-standalone): Copyright (c) 2001 Python Software Foundation. It is under the [PSF licence](https://docs.python.org/3/license.html), which also lists the libraries inside it.
+
+All the projects above except Python use the MIT licence:
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy
 > of this software and associated documentation files (the "Software"), to deal

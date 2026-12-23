@@ -89,11 +89,13 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Image(nsImage: barIcon(feed.status))
                 ForEach(BarTitle.allCases, id: \.self) { Text($0.text(self.feed.status)).padding(.trailing, 12) }
             }
-            let panel = VStack(alignment: .leading, spacing: 0) {
+            let panels = VStack(alignment: .leading, spacing: 0) {
                 bar.padding(14)
-                Panel(feed: feed)
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach([nil, "today", "0"], id: \.self) { Panel(feed: self.feed, open: $0) }
+                }
             }
-            draw(panel, look, to: "\(path)-\(name).png")
+            draw(panels, look, to: "\(path)-\(name).png")
             draw(SettingsView(feed: feed), look, to: "\(path)-settings-\(name).png")
         }
     }

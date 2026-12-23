@@ -1,7 +1,5 @@
 // The usage cube in memory, plus filtering, grouping and formatting.
-export const FLOW = ["cli", "provider", "account", "model", "repo"];
-export const LABEL = { cli: "CLI", provider: "Provider", account: "Account", model: "Model", repo: "Repo",
-  session: "Session", dow: "Day", hour: "Hour" };
+export const LISTS = { repo: "Repos", model: "Models", account: "Accounts", cli: "Tools", provider: "Providers" };
 export const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export const DAY = 86400000;
 export const TOKEN_TYPES = ["Fresh input", "Output", "Cache read", "Cache write"];
@@ -34,18 +32,17 @@ export function decode(raw) {
   const cube = { n, t, v, tok, usd, col, ids, names, titles: raw.titles, problems: raw.problems, generated: raw.generated,
     bucketMs: raw.bucketMs, start: startOf(n ? t[0] : Date.now(), "day"), rank: {} };
   const all = Array.from({ length: n }, (_, i) => i);
-  for (const d of FLOW) cube.rank[d] = new Map(group(cube, all, d, "cost").map(([id], i) => [id, i]));
+  for (const d of Object.keys(LISTS)) cube.rank[d] = new Map(group(cube, all, d, "cost").map(([id], i) => [id, i]));
   return cube;
 }
 
-/** Row numbers inside [from, to) that pass every filter. */
+/** Row numbers inside [from, to) that match every filter: { repo: "name", hour: "09:00" }. */
 export function select(cube, filters, from = -Infinity, to = Infinity, except) {
-  const tests = Object.entries(filters).filter(([d]) => d !== except)
-    .map(([d, set]) => [cube.col[d], new Set([...set].map((name) => cube.ids[d].get(name)))]);
+  const tests = Object.entries(filters).filter(([d]) => d !== except).map(([d, name]) => [cube.col[d], cube.ids[d].get(name)]);
   const out = [];
   rows: for (let i = 0; i < cube.n; i++) {
     if (cube.t[i] < from || cube.t[i] >= to) continue;
-    for (const [column, wanted] of tests) if (!wanted.has(column[i])) continue rows;
+    for (const [column, wanted] of tests) if (column[i] !== wanted) continue rows;
     out.push(i);
   }
   return out;
@@ -129,11 +126,16 @@ export const format = {
   tokens: (v) => compact.format(v),
   requests: (v) => whole.format(v),
 };
-export const axis = { cost: (v) => `$${compact.format(v)}`, tokens: format.tokens, requests: format.tokens };
 export const percent = (part, all) => {
   const p = all ? (100 * part) / all : 0;
   return p > 0 && p < 1 ? "<1%" : `${Math.round(p)}%`;
 };
+/** "+18%", "12×" or "new", against the period before. */
+export function change(now, was) {
+  const ratio = now / was;
+  if (!was || ratio >= 100) return "new";
+  return ratio >= 10 ? `${Math.round(ratio)}×` : `${ratio < 1 ? "−" : "+"}${Math.round(Math.abs(ratio - 1) * 100)}%`;
+}
 
 const dayText = (ms, o = {}) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", ...o });
 const timeText = (ms) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -152,7 +154,7 @@ export function tickText(ms, unit) {
 
 export const momentText = (ms) => `${dayText(ms)}, ${timeText(ms)}`;
 
-/** Emails show as their name part; the full value stays in tooltips. */
+/** Emails show as their name part. The full value stays in tooltips. */
 export const short = (dim, name) => (dim === "account" ? name.split("@")[0] : name);
 
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

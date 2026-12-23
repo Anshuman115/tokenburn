@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).parent
-DATA = HERE / "data"
 HOME = Path.home()
 MAKERS = (("claude|opus|sonnet|haiku", "anthropic"), (r"gpt|(^|/)o[134](-|$)", "openai"), ("gemini", "google"),
           ("grok", "xai"), ("deepseek", "deepseek"))
@@ -52,6 +51,11 @@ def app_support(name):
     if os.uname().sysname == "Darwin":
         return HOME / "Library/Application Support" / name
     return Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / name
+
+
+# The app cannot write inside itself, so usage data lives outside it. Linux keeps large files out of ~/.config.
+DATA = (app_support("tokenburn") if os.name == "nt" or os.uname().sysname == "Darwin" else
+        Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "tokenburn")
 
 
 def epoch(value):

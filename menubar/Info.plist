@@ -6,18 +6,24 @@
 	<string>en</string>
 	<key>CFBundleExecutable</key>
 	<string>Tokenburn</string>
-	<key>CFBundleIdentifier</key>
-	<string>local.tokenburn</string>
+	<key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+	<string>io.github.anshuman115.tokenburn</string>
 	<key>CFBundleName</key>
 	<string>Tokenburn</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>1.0.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.developer-tools</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>MIT licence, tokenburn contributors</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>

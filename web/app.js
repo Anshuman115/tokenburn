@@ -1,56 +1,49 @@
-// State lives in the URL hash, so Back undoes a filter and any view can be bookmarked.
-import { DAY, FLOW, LABEL, buckets, decode, esc, format, group, momentText, percent, select, short, slots, startOf, sum } from "./data.js";
-import { flow, heat, hideTip, mix, overview, ranked, strip, timeline } from "./charts.js";
+// State lives in the URL hash, so Back undoes a choice and any view can be bookmarked.
+import { DAY, LISTS, TOKEN_TYPES, change, decode, esc, format, group, momentText, percent, select, short, slots, startOf, sum } from "./data.js";
+import { curve, donut, dots, hideTip, ring, showTip, spark } from "./charts.js";
 
 const $ = (id) => document.getElementById(id);
-const PRESETS = { today: "Today", yesterday: "Yesterday", "7d": "7 days", "30d": "30 days", month: "This month", all: "All" };
-const UNITS = { auto: "Auto", "30m": "30 min", hour: "Hour", day: "Day", week: "Week", month: "Month" };
-const METRICS = { cost: "Cost at API prices", tokens: "Tokens", requests: "Requests" };
-const FILTERS = [...FLOW, "session", "dow", "hour"];
-const DEFAULTS = { range: "30d", unit: "auto", metric: "cost", split: "account" };
-const MAX_BARS = 750;
+const RANGES = { today: "Today", "7d": "7 days", "30d": "30 days", all: "All" };
+const MORE_RANGES = { yesterday: "Yesterday", month: "This month" };
+const METRICS = { cost: "Cost", tokens: "Tokens" };
+const VIEWS = { overview: "Overview", sessions: "Sessions" };
+const SPLITS = { model: "Models", cli: "Tools", repo: "Repos", type: "Token types" };
+const FILTERS = [...Object.keys(LISTS), "session", "dow", "hour"];
+const DEFAULTS = { range: "30d", metric: "cost", by: "repo", view: "overview", split: "model" };
+const FIRST = 11;
 
-let cube, state, view;
-let sort = { key: "metric", down: true }, shown = 20, opened = null, query = "";
+let cube, state, limits = [], whole = false, query = "", order = "cost", shown = 25;
 
 // ---------- state ----------
 
 function read() {
-  const p = new URLSearchParams(location.hash.slice(1));
-  const s = { ...DEFAULTS, filters: {} };
+  const p = new URLSearchParams(location.hash.slice(1)), s = { ...DEFAULTS, filters: {} };
   for (const k of Object.keys(DEFAULTS)) if (p.has(k)) s[k] = p.get(k);
-  if (!(s.range in PRESETS) && !/^\d+-\d+$/.test(s.range)) s.range = DEFAULTS.range;
-  if (!(s.unit in UNITS)) s.unit = "auto";
-  if (!(s.metric in METRICS)) s.metric = "cost";
-  if (!FLOW.includes(s.split)) s.split = "account";
-  for (const d of FILTERS) if (p.has(d)) s.filters[d] = new Set(p.getAll(d));
+  const known = { metric: METRICS, by: LISTS, view: VIEWS, split: SPLITS };
+  for (const [k, values] of Object.entries(known)) if (!Object.hasOwn(values, s[k])) s[k] = DEFAULTS[k];
+  if (!Object.hasOwn({ ...RANGES, ...MORE_RANGES }, s.range) && !/^\d+-\d+$/.test(s.range)) s.range = DEFAULTS.range;
+  for (const d of FILTERS) if (p.has(d)) s.filters[d] = p.get(d);
   return s;
 }
 
-function go(change) {
-  Object.assign(state, change);
+function go(next) {
+  Object.assign(state, next);
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(DEFAULTS)) if (state[k] !== v) p.set(k, state[k]);
-  for (const [d, set] of Object.entries(state.filters)) for (const name of set) p.append(d, name);
+  for (const [d, name] of Object.entries(state.filters)) p.set(d, name);
   const hash = `#${p}`;
   if (hash !== (location.hash || "#")) history.pushState(null, "", hash);
-  shown = 20;
+  shown = 25;
   render();
 }
 
+/** Choose a value, or drop it if it is the one chosen now. */
 function toggle(dim, name) {
-  const set = new Set(state.filters[dim]);
-  if (!set.delete(name)) set.add(name);
-  setFilter(dim, set);
+  const filters = { ...state.filters };
+  if (filters[dim] === name) delete filters[dim];
+  else filters[dim] = name;
+  return filters;
 }
-
-function setFilter(dim, set) {
-  const filters = { ...state.filters, [dim]: set };
-  if (!set.size) delete filters[dim];
-  go({ filters });
-}
-
-const setRange = (from, to) => go({ range: `${from}-${to}`, unit: "auto" });
 
 function range() {
   const now = Date.now(), today = startOf(now, "day"), back = (n) => { const d = new Date(today); return d.setDate(d.getDate() - n); };
@@ -66,186 +59,169 @@ function range() {
 }
 
 function unitFor(from, to) {
-  if (state.unit !== "auto" && (to - from) / UNIT_MS[state.unit] <= MAX_BARS) return state.unit;
   const days = (to - from) / DAY;
-  return days <= 1.1 ? "30m" : days <= 4 ? "hour" : days <= 200 ? "day" : "week";
+  return days <= 1.1 ? "30m" : days <= 4 ? "hour" : days <= 120 ? "day" : "week";
 }
-const UNIT_MS = { "30m": DAY / 48, hour: DAY / 24, day: DAY, week: 7 * DAY, month: 30 * DAY };
 
 // ---------- render ----------
 
+const icon = (path) => `<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="${path}"/></svg>`;
+const CROSS = "m4.500 4.500 7 7m0-7-7 7";
+const segment = (options, current, key) => Object.entries(options).map(([k, label]) =>
+  `<button type="button" data-set="${key}" data-value="${k}" aria-pressed="${k === current}">${label}</button>`).join("");
+const nameOf = (dim, name) => (dim === "session" ? cube.titles[cube.ids.session.get(name)] ?? "Unknown session" : short(dim, name));
+
 function render() {
   hideTip();
-  const { metric, split, filters } = state;
-  const [from, to] = range(), unit = unitFor(from, to);
-  const rows = select(cube, filters, from, to);
-  const slot = slots(cube, rows, split, metric);
-  view = { cube, rows, metric, split, slot, filters, from, to, unit };
+  const { metric, by, filters } = state, [from, to] = range(), { session, ...others } = filters;
+  // The list on the left stays as it was while one session is open.
+  const listed = select(cube, others, from, to, by), slot = slots(cube, listed, by, metric);
+  const rows = by in filters || session ? select(cube, filters, from, to) : listed;
+  // A day is 25 hours long when the clocks go back.
+  const days = Math.max(1, Math.ceil((to - from) / DAY - 0.05)), shift = days * DAY;
+  const before = from - shift >= cube.start ? select(cube, others, from - shift, to - shift, by) : null;
+  const view = { cube, rows, listed, before, slot, metric, by, from, to, days };
 
-  figures();
-  controls();
-  legend();
-  const empty = !rows.length;
-  $("main").classList.toggle("empty", empty);
-  timeline($("timeline"), { ...view, onRange: setRange });
-  overview($("overview"), { ...view, rows: select(cube, filters), end: startOf(Date.now(), "day") + DAY,
-    onRange: (a, z, grip) => { setRange(a, z); if (grip) $("overview").querySelector(`[data-part="${grip}"]`).focus(); } });
-  if (empty) {
-    $("flow").innerHTML = `<p class="none">No usage matches. <button class="link" data-reset>Clear filters and show 30 days</button></p>`;
-    for (const id of ["heat", "mix", "sessions"]) $(id).innerHTML = "";
+  $("ranges").innerHTML = segment(RANGES, state.range, "range");
+  $("custom").setAttribute("aria-pressed", !(state.range in RANGES));
+  $("metrics").innerHTML = segment(METRICS, metric, "metric");
+  $("by").value = by;
+  list(view);
+  heading(view);
+  $("overview").hidden = $("sessions").hidden = true;
+  if (!rows.length) {
+    $("chart").innerHTML = `<p class="none">Nothing was used here in this time. <button class="link" data-reset>Show everything from the last 30 days</button></p>`;
     return;
   }
-  if ($("flow").clientWidth < 820) {
-    $("flow").innerHTML = `<div class="ranks">${FLOW.map((d) => `<div><button class="quiet pick" data-dim="${d}">${LABEL[d]}<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.500 6.500 8 10l3.500-3.500"/></svg></button>${
-      ranked(cube, rows, d, metric, d === split ? slot : () => 8, 5, filters)}</div>`).join("")}</div>`;
+  curve($("chart"), { ...view, unit: unitFor(from, to), by: by in filters ? "model" : by, slot: by in filters ? slot(cube.ids[by].get(filters[by])) : 1,
+    onRange: (a, z) => go({ range: `${a}-${z}` }) });
+  $(state.view).hidden = false;
+  if (state.view === "sessions") return sessions(view);
+  parts(view);
+  accounts(view);
+  $("times").innerHTML = `<h2>Time of day</h2>${dots(cube, rows, metric, "hour", filters.hour)}<div class="scale"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>${
+    dots(cube, rows, metric, "dow", filters.dow)}<div class="scale days">${cube.names.dow.map((d) => `<span>${d}</span>`).join("")}</div>`;
+  numbers(view);
+}
+
+function list({ listed, before, slot, metric, by, from, to }) {
+  const all = group(cube, listed, by, metric).filter(([, v]) => v > 0), was = before && new Map(group(cube, before, by, metric));
+  const q = query.toLowerCase(), found = all.filter(([id]) => cube.names[by][id].toLowerCase().includes(q));
+  const chosen = state.filters[by], visible = whole ? found : all.filter(([id], i) => i < FIRST || cube.names[by][id] === chosen);
+  const mine = new Map(visible.map(([id]) => [id, []]));
+  for (const i of listed) mine.get(cube.col[by][i])?.push(i);
+  $("find").hidden = !whole;
+  $("items").innerHTML = `<button class="item all" data-all aria-pressed="${!chosen}"><span>All ${LISTS[by].toLowerCase()}</span><b>${format[metric](sum(listed, cube.v[metric]))}</b></button>${
+    visible.map(([id, v]) => {
+      const name = cube.names[by][id];
+      return `<button class="item" data-dim="${by}" data-name="${esc(name)}" aria-pressed="${name === chosen}" title="${esc(name)}"><span>${esc(short(by, name))}${
+        was ? `<small>${change(v, was.get(id))}</small>` : ""}</span>${spark(cube, mine.get(id), metric, from, to, slot(id))}<b>${format[metric](v)}</b></button>`;
+    }).join("")}${whole && !found.length ? `<p class="none">No name contains “${esc(query)}”.</p>` : ""}${
+    all.length > FIRST ? `<button class="item more" data-whole>${whole ? "Show less" : `${all.length - FIRST} more`}</button>` : ""}`;
+}
+
+function heading({ rows, listed, before, metric, by, from, days }) {
+  const { filters } = state, session = filters.session, now = sum(rows, cube.v[metric]);
+  const title = session ? nameOf("session", session) : by in filters ? nameOf(by, filters[by]) : `All ${LISTS[by].toLowerCase()}`;
+  const chips = Object.entries(filters).filter(([d]) => (session ? d !== "session" : d !== by)).map(([d, name]) =>
+    `<button class="chip" data-dim="${d}" data-name="${esc(name)}" aria-label="Remove ${esc(nameOf(d, name))}">${esc(nameOf(d, name))}${icon(CROSS)}</button>`);
+  const facts = [];
+  if (session && rows.length) {
+    const last = rows.at(-1);
+    facts.push(cube.names.repo[cube.col.repo[last]], cube.names.cli[cube.col.cli[last]], `last used ${momentText(cube.t[last])}`);
+  } else if (by in filters) facts.push(`${percent(now, sum(listed, cube.v[metric]))} of all ${LISTS[by].toLowerCase()}`);
+  else if (days > 1) facts.push(`${format[metric](now / days)} a day`);
+  if (before && !session) {
+    const id = cube.ids[by].get(filters[by]), was = sum(by in filters ? before.filter((i) => cube.col[by][i] === id) : before, cube.v[metric]);
+    if (was) facts.push(`${change(now, was)} against the ${days === 1 ? "day" : `${days} days`} before`);
+  }
+  $("title").innerHTML = `<h1 title="${esc(title)}">${esc(title)}</h1>${chips.join("")}${session ? `<button class="chip" data-dim="session" data-name="${esc(session)}">Close session${icon(CROSS)}</button>
+    <button class="chip" data-copy="${esc(session)}">${session.includes("/") ? "Copy log path" : "Copy session ID"}</button>` : ""}`;
+  $("views").innerHTML = session ? "" : segment(VIEWS, state.view, "view");
+  $("total").innerHTML = `<strong>${format[metric](now)}</strong><span>${facts.join(", ")}</span>`;
+  const free = metric === "cost" ? rows.filter((i) => !cube.v.cost[i] && cube.v.tokens[i]) : [];
+  const names = group(cube, free, "model", "tokens").map(([id]) => cube.names.model[id]).join(", ");
+  $("free").innerHTML = free.length ? `<span title="${esc(names)}">${format.tokens(sum(free, cube.v.tokens))} tokens count as $0, because their models are free or have no known price.</span>` : "";
+}
+
+/** The ring: who or what the use went to. */
+function parts({ rows, metric, by }) {
+  const options = Object.fromEntries(Object.entries(SPLITS).filter(([d]) => d !== by));
+  const split = state.split in options ? state.split : Object.keys(options)[0];
+  let all, slot, name;
+  if (split === "type") {
+    all = TOKEN_TYPES.map((_, k) => [k, sum(rows, (metric === "cost" ? cube.usd : cube.tok)[k])]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    slot = (k) => k + 1;
+    name = (k) => TOKEN_TYPES[k];
   } else {
-    flow($("flow"), { ...view, onToggle: toggle, onPick: openPicker });
-    const free = metric === "cost" ? rows.filter((i) => !cube.v.cost[i] && cube.v.tokens[i]) : [];
-    if (free.length) {
-      const models = group(cube, free, "model", "tokens").map(([id]) => cube.names.model[id]);
-      $("flow").insertAdjacentHTML("beforeend", `<p class="unpriced" title="${esc(models.join(", "))}">${format.tokens(sum(free, cube.v.tokens))} tokens are not shown because their models are free or have no known price. <button class="link" data-metric="tokens">Show tokens</button></p>`);
-    }
+    all = group(cube, rows, split, metric).filter(([, v]) => v > 0);
+    slot = slots(cube, rows, split, metric);
+    name = (id) => cube.names[split][id];
   }
-  heat($("heat"), { ...view, onCell: pickTime });
-  mix($("mix"), view);
-  sessions();
-  const unread = Object.entries(cube.problems);
-  $("problems").textContent = unread.length ? `Some logs could not be read, so their use is missing: ${unread.map(([cli, count]) => `${cli} (${count})`).join(", ")}. Run collect.py to see why.` : "";
+  const total = all.reduce((s, [, v]) => s + v, 0), top = all.slice(0, 4), rest = all.slice(4).reduce((s, [, v]) => s + v, 0);
+  const shares = [...top.map(([id, v]) => [v / total, slot(id)]), ...(rest > 0 ? [[rest / total, 8]] : [])];
+  $("parts").innerHTML = `<select data-split aria-label="What the ring shows">${Object.entries(options).map(([d, label]) =>
+    `<option value="${d}"${d === split ? " selected" : ""}>${label}</option>`).join("")}</select>${
+    top.length ? `<div class="ring">${donut(shares, 172, 20)}<div><strong>${percent(top[0][1], total)}</strong><span>${esc(short(split, name(top[0][0])))}</span></div></div>
+    <div class="keys">${top.map(([id, v]) => {
+      const inside = `<i class="s${slot(id)}"></i><span title="${esc(name(id))}">${esc(short(split, name(id)))}</span><b>${format[metric](v)}</b>`;
+      return split === "type" ? `<div>${inside}</div>` : `<button data-dim="${split}" data-name="${esc(name(id))}" aria-pressed="${state.filters[split] === name(id)}">${inside}</button>`;
+    }).join("")}${rest > 0 ? `<div><i class="s8"></i><span>${all.length - 4} more</span><b>${format[metric](rest)}</b></div>` : ""}</div>` : `<p class="none">No known price.</p>`}`;
 }
 
-function figures() {
-  const { cube, rows, from, to, filters } = view;
-  // A day is 25 hours long when the clocks go back.
-  const shift = Math.ceil((to - from) / DAY - 0.05) * DAY, before = select(cube, filters, from - shift, to - shift);
-  const comparable = from - shift >= cube.start;
-  $("figures").innerHTML = Object.entries(METRICS).map(([m, label]) => {
-    const now = sum(rows, cube.v[m]), was = sum(before, cube.v[m]), change = was ? (now - was) / was : 0;
-    const days = Math.round(shift / DAY);
-    const delta = comparable && was
-      ? `<span class="delta" title="${format[m](was)} in the ${days === 1 ? "day" : `${days} days`} before"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="${change >= 0 ? "M8 13V3M4 7l4-4 4 4" : "M8 3v10M4 9l4 4 4-4"}"/></svg>${
-        Math.abs(change) >= 10 ? `${Math.round(change + 1)}×` : `${Math.round(Math.abs(change) * 100)}%`}</span>` : "";
-    return `<button role="radio" aria-checked="${m === state.metric}" data-metric="${m}"><span class="figure">${format[m](now)}</span><span class="figure-label">${label}${delta}</span></button>`;
-  }).join("");
-}
-
-const segment = (el, options, current, attr, disabled = () => false) => {
-  el.innerHTML = Object.entries(options).map(([k, label]) =>
-    `<button data-${attr}="${k}" aria-pressed="${k === current}"${disabled(k) ? " disabled" : ""}>${label}</button>`).join("");
+const until = (window) => {
+  if (!window.resetsAt) return window.name.toLowerCase();
+  const date = new Date(window.resetsAt * 1000), soon = date - Date.now() < DAY;
+  return `${window.name.toLowerCase()}, resets ${date.toLocaleString("en-GB", soon ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short" })}`;
 };
-const dateValue = (ms) => { const d = new Date(ms); return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
-function controls() {
-  const { from, to, unit } = view;
-  segment($("presets"), PRESETS, state.range, "range");
-  segment($("buckets"), UNITS, state.unit === unit ? unit : "auto", "unit", (u) => u !== "auto" && (to - from) / UNIT_MS[u] > MAX_BARS);
-  segment($("split"), Object.fromEntries(FLOW.map((d) => [d, LABEL[d]])), state.split, "split");
-  $("from").value = dateValue(from);
-  $("to").value = dateValue(to - 1);
-  $("from").min = $("to").min = dateValue(cube.start);
-  $("from").max = $("to").max = dateValue(Date.now());
-  const chips = Object.entries(state.filters).flatMap(([d, set]) => [...set].map((name) =>
-    `<button class="chip" data-dim="${d}" data-name="${esc(name)}" aria-label="Remove ${LABEL[d]} ${esc(name)}"><span>${LABEL[d]}</span>${
-      esc(d === "session" ? cube.titles[cube.ids.session.get(name)] ?? "Unknown" : short(d, name))}<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.500 4.500 7 7m0-7-7 7"/></svg></button>`));
-  $("chips").innerHTML = chips.join("") + (chips.length > 1 ? `<button class="link" data-clear>Clear all</button>` : "");
-}
-
-function legend() {
-  const { cube, rows, split, metric, slot } = view;
-  const all = group(cube, rows, split, metric).filter(([, v]) => v > 0), rest = all.filter(([id]) => slot(id) === 8);
-  $("legend").innerHTML = all.filter(([id]) => slot(id) !== 8).map(([id]) => {
-    const name = cube.names[split][id];
-    return `<button data-dim="${split}" data-name="${esc(name)}" aria-pressed="${!!state.filters[split]?.has(name)}" title="${esc(name)}"><i class="dot s${slot(id)}"></i>${esc(short(split, name))}</button>`;
-  }).join("") + (rest.length ? `<button data-pick="${split}"><i class="dot s8"></i>${rest.length} more</button>` : "");
-}
-
-function pickTime(day, hour) {
-  const { dow, hour: hours } = state.filters, filters = { ...state.filters };
-  const same = dow?.size === 1 && dow.has(day) && (hour ? hours?.has(hour) : !hours);
-  delete filters.dow;
-  delete filters.hour;
-  if (!same) {
-    filters.dow = new Set([day]);
-    if (hour) filters.hour = new Set([hour]);
+function accounts({ rows, metric }) {
+  const pairs = new Map();
+  for (const i of rows) {
+    const key = `${cube.col.provider[i]}|${cube.col.account[i]}`, pair = pairs.get(key) ?? { provider: cube.names.provider[cube.col.provider[i]], id: cube.col.account[i], v: 0 };
+    pair.v += cube.v[metric][i];
+    pairs.set(key, pair);
   }
-  go({ filters });
+  const slot = slots(cube, rows, "account", metric), all = [...pairs.values()].filter((p) => p.v > 0).sort((a, b) => b.v - a.v);
+  $("accounts").innerHTML = `<h2>Accounts</h2>${all.slice(0, 5).map(({ provider, id, v }) => {
+    const name = cube.names.account[id];
+    // Logs do not always name the account, which is no problem if there is only one.
+    const known = limits.filter((a) => a.logs === provider);
+    const tightest = (known.length === 1 ? known[0] : known.find((a) => a.account === name))?.windows.filter((w) => w.left !== null).sort((a, b) => a.left - b.left)[0];
+    return `<button data-dim="account" data-name="${esc(name)}" aria-pressed="${state.filters.account === name}" title="${esc(`${name}, ${provider}`)}">${
+      tightest ? ring(tightest.left, 34, 5, slot(id)) : `<i class="s${slot(id)}"></i>`}<span>${esc(short("account", name))}<small${tightest && tightest.left < 0.1 ? ` class="low"` : ""}>${
+      tightest ? `${percent(tightest.left, 1)} left, ${until(tightest)}` : esc(provider)}</small></span><b>${format[metric](v)}</b></button>`;
+  }).join("")}${all.length > 5 ? `<button class="link" data-by="account">${all.length - 5} more</button>` : ""}`;
 }
 
-// ---------- sessions ----------
+function numbers({ rows, metric, days }) {
+  const count = new Set(rows.map((i) => cube.col.session[i])).size, total = sum(rows, cube.v[metric]);
+  const facts = [[format[metric](total / count), "per session"], [format.requests(count), count === 1 ? "session" : "sessions"],
+    [percent(sum(rows, cube.tok[2]), sum(rows, cube.v.tokens)), "read from cache"], [format.requests(sum(rows, cube.v.requests)), "requests"]];
+  if (days > 1) {
+    const byDay = new Map();
+    for (const i of rows) { const day = startOf(cube.t[i], "day"); byDay.set(day, (byDay.get(day) ?? 0) + cube.v[metric][i]); }
+    const [day] = [...byDay].reduce((a, b) => (b[1] > a[1] ? b : a));
+    facts.push([new Date(day).toLocaleDateString("en-GB", { day: "numeric", month: "short" }), "busiest day"], [`${byDay.size} of ${days}`, "days used"]);
+  }
+  $("numbers").innerHTML = facts.map(([value, label]) => `<div><strong>${value}</strong><span>${label}</span></div>`).join("");
+}
 
-function sessionList() {
-  const { cube, rows } = view, map = new Map();
+function sessions({ rows, metric }) {
+  const map = new Map();
   for (const i of rows) {
     const id = cube.col.session[i];
     let s = map.get(id);
-    if (!s) map.set(id, s = { id, rows: [], cost: 0, tokens: 0, requests: 0, last: 0, repos: new Set(), cli: cube.names.cli[cube.col.cli[i]] });
-    s.rows.push(i);
-    s.repos.add(cube.names.repo[cube.col.repo[i]]);
-    for (const m of Object.keys(METRICS)) s[m] += cube.v[m][i];
+    if (!s) map.set(id, s = { id, repo: cube.names.repo[cube.col.repo[i]], cli: cube.names.cli[cube.col.cli[i]], v: 0, last: 0 });
+    s.v += cube.v[metric][i];
     s.last = Math.max(s.last, cube.t[i]);
   }
-  const q = query.toLowerCase(), key = sort.key === "metric" ? state.metric : sort.key;
-  const value = key === "title" ? (s) => cube.titles[s.id].toLowerCase() : (s) => s[key];
-  return [...map.values()]
-    .filter((s) => !q || cube.titles[s.id].toLowerCase().includes(q) || [...s.repos].some((r) => r.toLowerCase().includes(q)))
-    .sort((a, b) => (value(a) < value(b) ? -1 : value(a) > value(b) ? 1 : 0) * (sort.down ? -1 : 1));
-}
-
-function sessions() {
-  const { cube, metric, split, slot, from, to } = view;
-  const list = sessionList(), key = sort.key === "metric" ? metric : sort.key;
-  const head = (k, label, cls = "") => `<th class="${cls}" aria-sort="${key === k ? (sort.down ? "descending" : "ascending") : "none"}"><button data-sort="${k}">${label}${
-    key === k ? `<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="${sort.down ? "M4.500 6.500 8 10l3.500-3.500" : "M4.500 9.500 8 6l3.500 3.500"}"/></svg>` : ""}</button></th>`;
-  $("sessions").innerHTML = !list.length ? `<p class="none">No session or repo contains “${esc(query)}”.</p>` : `<table class="list">
-    <thead><tr>${head("title", `${list.length} ${list.length === 1 ? "session" : "sessions"}`)}<th class="wide">Activity in range</th>${head("cost", "Cost", "num")}${head("tokens", "Tokens", "num")}${head("requests", "Requests", "num wide")}${head("last", "Last used", "num wide")}</tr></thead>
-    <tbody>${list.slice(0, shown).map((s) => {
-      const path = cube.names.session[s.id], open = opened === path;
-      return `<tr class="row"><td><button class="title" data-open="${esc(path)}" aria-expanded="${open}"><span>${esc(cube.titles[s.id])}</span><small>${esc([...s.repos].join(", "))}, ${s.cli}</small></button></td>
-        <td class="wide">${strip(cube, s.rows, metric, split, slot, from, to)}</td><td class="num">${format.cost(s.cost)}</td><td class="num">${format.tokens(s.tokens)}</td><td class="num wide">${format.requests(s.requests)}</td><td class="num wide">${momentText(s.last)}</td></tr>${open ? detail(s, path) : ""}`;
-    }).join("")}</tbody></table>${list.length > shown ? `<button class="more" data-more>Show ${Math.min(40, list.length - shown)} more</button>` : ""}`;
-}
-
-function detail(s, path) {
-  const { cube, metric, split, slot } = view;
-  const times = s.rows.map((i) => cube.t[i]), only = state.filters.session?.has(path);
-  const list = (dim) => `<div><h3>${LABEL[dim]}</h3>${ranked(cube, s.rows, dim, metric, dim === split ? slot : () => 8, 5, state.filters)}</div>`;
-  const cached = sum(s.rows, cube.tok[2]);
-  return `<tr class="detail"><td colspan="6"><div class="detail-body">${list("account")}${list("model")}
-    <div><h3>Span</h3><p>${momentText(Math.min(...times))} to ${momentText(Math.max(...times) + cube.bucketMs)}</p><p>${percent(cached, s.tokens)} of tokens read from cache</p>
-    <p class="actions"><button class="solid" data-dim="session" data-name="${esc(path)}">${only ? "Show all sessions" : "Show only this session"}</button><button class="link" data-copy="${esc(path)}">${path.includes("/") ? "Copy log path" : "Copy session ID"}</button></p></div></div></td></tr>`;
-}
-
-// ---------- value picker ----------
-
-function openPicker(dim, anchor) {
-  const picker = $("picker");
-  const rows = select(cube, state.filters, view.from, view.to, dim), total = sum(rows, cube.v[state.metric]);
-  const chosen = state.filters[dim] ?? new Set();
-  const list = group(cube, rows, dim, state.metric);
-  picker.innerHTML = `<input type="search" placeholder="Find ${LABEL[dim].toLowerCase()}" aria-label="Find ${LABEL[dim]}"><div class="options">${list.map(([id, v]) => {
-    const name = cube.names[dim][id];
-    return `<label title="${esc(name)}"><input type="checkbox" value="${esc(name)}"${chosen.has(name) ? " checked" : ""}><span>${esc(short(dim, name))}</span><b>${format[state.metric](v)}</b><small>${percent(v, total)}</small></label>`;
-  }).join("")}</div><p class="none" hidden>No match.</p><button class="link" data-none>Clear ${LABEL[dim].toLowerCase()} filter</button>`;
-  const search = picker.firstChild, options = [...picker.querySelectorAll("label")];
-  search.oninput = () => {
-    const q = search.value.toLowerCase();
-    for (const o of options) o.hidden = !o.title.toLowerCase().includes(q);
-    picker.querySelector(".none").hidden = options.some((o) => !o.hidden);
-  };
-  picker.onkeydown = (e) => {
-    if (e.key !== "Escape") return;
-    e.preventDefault();
-    picker.hidePopover();
-    document.querySelector(`.pick[data-dim="${dim}"]`)?.focus();  // The heading was redrawn while the picker was open.
-  };
-  picker.onchange = (e) => {
-    if (e.target.type === "checkbox") setFilter(dim, new Set(options.map((o) => o.firstChild).filter((c) => c.checked).map((c) => c.value)));
-  };
-  picker.querySelector("[data-none]").onclick = () => { picker.hidePopover(); setFilter(dim, new Set()); };
-  const box = anchor.getBoundingClientRect();
-  picker.showPopover();
-  picker.style.left = `${Math.max(8, Math.min(box.left, innerWidth - picker.offsetWidth - 8))}px`;
-  picker.style.top = `${Math.max(8, Math.min(box.bottom + 4, innerHeight - picker.offsetHeight - 8))}px`;
-  search.focus();
+  const q = $("q").value.trim().toLowerCase(), key = order === "last" ? "last" : "v";
+  const all = [...map.values()].filter((s) => cube.titles[s.id].toLowerCase().includes(q) || s.repo.toLowerCase().includes(q)).sort((a, b) => b[key] - a[key]);
+  $("order").innerHTML = [["cost", "Largest"], ["last", "Latest"]].map(([k, label]) => `<button data-order="${k}" aria-pressed="${k === order}">${label}</button>`).join("");
+  $("rows").innerHTML = all.length ? `${all.slice(0, shown).map((s) =>
+    `<button data-dim="session" data-name="${esc(cube.names.session[s.id])}"><span>${esc(cube.titles[s.id])}<small>${esc(s.repo)}, ${esc(s.cli)}</small></span><time>${momentText(s.last)}</time><b>${format[metric](s.v)}</b></button>`).join("")}${
+    all.length > shown ? `<button class="more" data-more>${all.length - shown} more</button>` : ""}` : `<p class="none">No session or repo contains “${esc(q)}”.</p>`;
 }
 
 // ---------- events ----------
@@ -254,37 +230,57 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b || !cube) return;
   const d = b.dataset;
-  if (d.metric) go({ metric: d.metric });
-  else if (d.range) go({ range: d.range, unit: "auto" });
-  else if (d.unit) go({ unit: d.unit });
-  else if (d.split) go({ split: d.split });
-  else if ("reset" in d) go({ filters: {}, range: "30d", unit: "auto" });
-  else if ("clear" in d) go({ filters: {} });
-  else if (d.pick) openPicker(d.pick, b);
-  else if (b.matches(".ranks .pick")) openPicker(d.dim, b);
-  else if (d.name !== undefined) toggle(d.dim, d.name);
-  else if (d.sort) { sort = { key: d.sort, down: sort.key === d.sort || (sort.key === "metric" && d.sort === state.metric) ? !sort.down : d.sort !== "title" }; keepFocus(`[data-sort="${d.sort}"]`); }
-  else if (d.open) { opened = opened === d.open ? null : d.open; keepFocus(`[data-open="${CSS.escape(d.open)}"]`); }
-  else if ("more" in d) { shown += 40; sessions(); }
+  if (d.set) go({ [d.set]: d.value });
+  else if ("reset" in d) go({ filters: {}, range: DEFAULTS.range });
+  else if ("all" in d) { const { [state.by]: _, session, ...filters } = state.filters; go({ filters }); }
+  else if ("whole" in d) { whole = !whole; query = $("find").value = ""; render(); if (whole) $("find").focus(); }
+  else if (d.by) go({ by: d.by, filters: {} });
+  else if (d.order) { order = d.order; render(); }
+  else if ("more" in d) { shown += 50; render(); }
   else if (d.copy) navigator.clipboard.writeText(d.copy).then(() => { b.textContent = "Copied"; });
+  else if (d.name !== undefined) {
+    const filters = toggle(d.dim, d.name);
+    if (d.dim !== "session" && b.classList.contains("item")) delete filters.session;
+    go({ filters, view: d.dim === "session" ? (filters.session ? "overview" : "sessions") : state.view });
+  }
 });
-const keepFocus = (selector) => { sessions(); $("sessions").querySelector(selector)?.focus(); };
+document.addEventListener("pointerover", (e) => {
+  const dot = e.target.closest("[data-tip]");
+  if (dot) { const box = dot.getBoundingClientRect(); showTip(`<span>${dot.dataset.name}</span><strong>${dot.dataset.tip}</strong>`, box.right - 12, box.bottom - 12); }
+});
+document.addEventListener("pointerout", (e) => { if (e.target.closest("[data-tip]")) hideTip(); });
+document.addEventListener("change", (e) => { if ("split" in e.target.dataset) go({ split: e.target.value }); });
+$("by").onchange = (e) => { whole = false; query = $("find").value = ""; go({ by: e.target.value, filters: {} }); };
+$("find").oninput = (e) => { query = e.target.value.trim(); render(); };
+$("q").oninput = () => { shown = 25; render(); };
 
-for (const id of ["from", "to"]) {
-  $(id).onchange = () => {
-    const [a, z] = [$("from").valueAsDate, $("to").valueAsDate];
-    if (!a || !z) return;
-    const local = (d, add) => new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + add).getTime();
-    const [lo, hi] = a <= z ? [a, z] : [z, a];
-    setRange(local(lo, 0), local(hi, 1));
-  };
-}
-$("q").oninput = (e) => { query = e.target.value.trim(); shown = 20; if (view?.rows.length) sessions(); };
+const dateValue = (ms) => { const d = new Date(ms); return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+$("dates").addEventListener("beforetoggle", (e) => {
+  if (e.newState !== "open") return;
+  if (!cube) return e.preventDefault();
+  const [from, to] = range(), box = $("custom").getBoundingClientRect();
+  $("dates").style.top = `${box.bottom + 8}px`;
+  $("dates").style.right = `${Math.max(8, innerWidth - box.right)}px`;
+  $("dates-more").innerHTML = segment(MORE_RANGES, state.range, "range");
+  [$("from").value, $("to").value] = [dateValue(from), dateValue(to - 1)];
+  $("from").min = $("to").min = dateValue(cube.start);
+  $("from").max = $("to").max = dateValue(Date.now());
+});
+$("dates-more").addEventListener("click", () => $("dates").hidePopover());
+$("dates").addEventListener("submit", (e) => {
+  e.preventDefault();
+  $("dates").hidePopover();
+  const [a, z] = [$("from").valueAsDate, $("to").valueAsDate];
+  if (!a || !z) return;
+  const local = (d, add) => new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + add).getTime();
+  go({ range: a <= z ? `${local(a, 0)}-${local(z, 1)}` : `${local(z, 0)}-${local(a, 1)}` });
+});
+
 $("theme").onclick = () => {
-  const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-  localStorage.theme = document.documentElement.dataset.theme = dark ? "light" : "dark";
+  const now = document.documentElement.dataset.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  localStorage.theme = document.documentElement.dataset.theme = now === "dark" ? "light" : "dark";
 };
-addEventListener("popstate", () => { state = read(); render(); });
+addEventListener("popstate", () => { state = read(); if (cube) render(); });
 let width = innerWidth;
 addEventListener("resize", () => { if (cube && innerWidth !== width) { width = innerWidth; render(); } });
 
@@ -296,31 +292,39 @@ function age() {
   $("age").textContent = minutes < 1 ? "Up to date" : minutes < 60 ? `${minutes} min old` : `${Math.floor(minutes / 60)} h old`;
 }
 
-async function load(url, options) {
+async function ask(url, options) {
   const response = await fetch(url, options);
   if (!response.ok) throw new Error(response.status);
-  cube = decode(await response.json());
-  render();
+  return response.json();
 }
 
 async function refresh() {
   $("refresh").disabled = true;
   $("age").textContent = "Reading logs";
   try {
-    await load("/refresh", { method: "POST" });
+    cube = decode(await ask("/refresh", { method: "POST" }));
+    render();
+    const unread = Object.entries(cube.problems);
+    $("problems").textContent = unread.length ? `Some logs could not be read, so their use is missing: ${unread.map(([cli, count]) => `${cli} (${count})`).join(", ")}.` : "";
     $("refresh").disabled = false;
     age();
   } catch {
     $("refresh").disabled = false;
-    $("age").textContent = "Refresh failed. Check serve.py";
+    $("age").textContent = "Could not refresh. Is tokenburn still running?";
   }
 }
-$("refresh").onclick = refresh;
+
+/** Limits come from the providers, which can be slow or off, so the page never waits for them. */
+const askLimits = () => ask("/status.json").then((s) => { limits = s.accounts; if (cube) render(); }, () => {});
+
+$("refresh").onclick = () => { refresh(); askLimits(); };
 setInterval(age, 30000);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && cube && Date.now() - cube.generated > 5 * 60000 && !$("refresh").disabled) refresh();
+  if (!document.hidden && cube && Date.now() - cube.generated > 5 * 60000 && !$("refresh").disabled) $("refresh").click();
 });
 
 if (localStorage.theme) document.documentElement.dataset.theme = localStorage.theme;
 state = read();
-load("/usage.json").then(refresh, () => { $("age").textContent = "No data. Check serve.py"; });
+$("by").innerHTML = Object.entries(LISTS).map(([d, label]) => `<option value="${d}">${label}</option>`).join("");
+askLimits();
+ask("/usage.json").then((raw) => { cube = decode(raw); render(); refresh(); }, () => { $("age").textContent = "No data. Is tokenburn still running?"; });
