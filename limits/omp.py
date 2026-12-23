@@ -44,8 +44,6 @@ def reports(replies):
         meta, provider = r.get("metadata") or {}, r["provider"]
         # A limit of 0 is a feature the plan does not have, such as Codex credits.
         windows = [one(x) for x in r["limits"] if x["amount"].get("limit") != 0]
-        if "5h" in meta.get("inactiveSharedGates", []):
-            windows.insert(0, window(WINDOWS["5h"], 1))
         resets = [c.get("expiresAt") for c in (r.get("resetCredits") or {}).get("credits", [])
                   if c.get("status") == "available" and c.get("usable", True)]
         plan = meta.get("subscriptionPlan") or meta.get("planType") or ""

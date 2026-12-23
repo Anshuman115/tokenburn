@@ -307,7 +307,7 @@ class Limits(unittest.TestCase):
 
 
 class OmpLimits(unittest.TestCase):
-    def test_only_usable_resets_and_real_limits_show(self):
+    def test_only_usable_resets_and_limits_the_plan_has_show(self):
         from limits.omp import reports
         credit = {"status": "available", "expiresAt": "2026-01-01T00:00:00Z"}
         [found] = reports([{"provider": "anthropic", "fetchedAt": 1000, "limits": [
@@ -317,7 +317,7 @@ class OmpLimits(unittest.TestCase):
             "metadata": {"email": "a@example.com", "inactiveSharedGates": ["5h"]},
             "resetCredits": {"credits": [credit, {**credit, "usable": False}, {**credit, "status": "redeemed"}]}}])
         self.assertEqual([(w["name"], w["left"], w["duration"]) for w in found["windows"]],
-                         [("5 hours", 1, None), ("Week, Opus", 0.75, 604800)])
+                         [("Week, Opus", 0.75, 604800)])
         self.assertEqual(len(found["resets"]), 1)
 
 
