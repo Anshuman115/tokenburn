@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+from datetime import datetime
 
 from common import HOME, epoch, provider_name
 
@@ -39,8 +40,11 @@ def fetch():
 
 
 def reports(replies, refused=None):
-    """omp passes on its last good answer when a provider refuses it, and does not say so."""
-    refused = {(r["provider"], r.get("email")) for r in refused or []}
+    """omp passes on its last good answer when a provider refuses it, and does not say so.
+
+    After an organisation refuses a login, omp leaves it alone for a week or until the person signs in again.
+    """
+    refused = {(r["provider"], r.get("email")): datetime.fromtimestamp(epoch(r["blockedUntilMs"])) for r in refused or []}
     out = []
     for r in replies:
         meta, provider = r.get("metadata") or {}, r["provider"]
@@ -49,7 +53,9 @@ def reports(replies, refused=None):
         resets = [c.get("expiresAt") for c in (r.get("resetCredits") or {}).get("credits", [])
                   if c.get("status") == "available" and c.get("usable", True)]
         plan = meta.get("subscriptionPlan") or meta.get("planType") or ""
-        problem = ("The organisation does not allow this login in omp." if (provider, meta.get("email")) in refused
+        until = refused.get((provider, meta.get("email")))
+        problem = (f"The organisation refused omp, so omp has paused this login until {until.day} {until:%b}. "
+                   "If the account works in other apps, sign in to it again in omp." if until
                    else "The provider does not answer omp. It may need a VPN or a new login.")
         out.append(report(provider_name(provider), windows, meta.get("email"), plan.replace("_", " ").capitalize(),
                           provider, resets, epoch(r.get("fetchedAt")), problem))

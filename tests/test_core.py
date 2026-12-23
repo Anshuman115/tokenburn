@@ -334,8 +334,8 @@ class OmpLimits(unittest.TestCase):
         from limits.omp import reports
         one = {"provider": "anthropic", "fetchedAt": 1000, "limits": []}
         found = reports([{**one, "metadata": {"email": "a@example.com"}}, {**one, "metadata": {"email": "b@example.com"}}],
-                        [{"provider": "anthropic", "email": "a@example.com"}])
-        self.assertEqual(["organisation" in r["problem"] for r in found], [True, False])
+                        [{"provider": "anthropic", "email": "a@example.com", "blockedUntilMs": 1767268800000}])  # 1 Jan, 12:00 UTC
+        self.assertEqual(["paused this login until 1 Jan." in r["problem"] for r in found], [True, False])
 
 
 if __name__ == "__main__":
