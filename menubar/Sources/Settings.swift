@@ -33,6 +33,9 @@ struct SettingsView: View {
 
 private struct General: View {
     @AppStorage(Alerts.setting) private var alerts = false
+    @AppStorage(Alerts.lowSetting) private var low = Alerts.Rules().low
+    @AppStorage(Alerts.earlySetting) private var early = Alerts.Rules().early
+    @AppStorage(Alerts.unusedSetting) private var unused = Alerts.Rules().unused
     @State private var atLogin = SMAppService.mainApp.status == .enabled
     @State private var blocked = false
 
@@ -49,7 +52,20 @@ private struct General: View {
             })) {
                 Text("Notify me")
                 Text(blocked ? "Allow notifications for Tokenburn in System Settings first"
-                             : "Under 10% left, or a saved reset that expires within a day")
+                             : "When a limit gets low, or a saved reset expires within a day")
+            }
+            if alerts {
+                Picker("Low means under", selection: $low) {
+                    ForEach([5, 10, 20, 30], id: \.self) { Text("\($0)% left") }
+                }
+                Toggle(isOn: $early) {
+                    Text("Also when a limit will run out early")
+                    Text("Over half is used, too fast to last until the reset")
+                }
+                Toggle(isOn: $unused) {
+                    Text("Also when a plan goes unused")
+                    Text("Half or more of a week or month is left on its last day")
+                }
             }
         }
     }

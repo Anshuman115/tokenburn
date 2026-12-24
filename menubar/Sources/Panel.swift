@@ -111,7 +111,6 @@ struct Panel: View {
             .buttonStyle(.plain)
             .fontWeight(.semibold)
             .fixedSize()
-            UnitPicker().pickerStyle(.segmented).labelsHidden().controlSize(.mini).fixedSize()
             Spacer(minLength: 0)
             if let status = feed.status {
                 Text(status.generated.formatted(date: .omitted, time: .shortened)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(.secondary).help("Usage was read at this time. An account says so if its limits are older.")

@@ -1,18 +1,18 @@
 // State lives in the URL hash, so Back undoes a choice and any view can be bookmarked.
 import { DAY, LISTS, TOKEN_TYPES, change, decode, esc, format, group, login, momentText, owner, percent, select, short, slots, startOf, sum } from "./data.js";
-import { curve, donut, hideTip, hours, ring, showTip, spark, weekdays } from "./charts.js";
+import { curve, donut, hideTip, hours, levels, ring, showTip, spark, weekdays } from "./charts.js";
 
 const $ = (id) => document.getElementById(id);
 const RANGES = { today: "Today", "7d": "7 days", "30d": "30 days", all: "All" };
 const MORE_RANGES = { yesterday: "Yesterday", month: "This month" };
 const METRICS = { cost: "Cost", tokens: "Tokens" };
-const VIEWS = { overview: "Overview", sessions: "Sessions" };
+const VIEWS = { overview: "Overview", sessions: "Sessions", plans: "Plans" };
 const SPLITS = { model: "Models", cli: "Harnesses", repo: "Repos", type: "Token types" };
 const FILTERS = [...Object.keys(LISTS), "session", "dow", "hour"];
 const DEFAULTS = { range: "30d", metric: "cost", by: "repo", view: "overview", split: "model" };
 const FIRST = 11, KEYS = 7;
 
-let cube, state, limits = [], whole = false, query = "", order = "cost", shown = 25;
+let cube, state, limits = [], checked = false, prices = {}, readings = [], whole = false, query = "", order = "cost", shown = 25;
 
 // ---------- state ----------
 
@@ -26,8 +26,17 @@ function read() {
   return s;
 }
 
+/** A plan is paid for as a whole, so its view has no parts such as one repo or one hour. */
+const forPlans = (filters) => Object.fromEntries(Object.entries(filters).filter(([d]) => d === "provider" || d === "account"));
+
 function go(next) {
+  const opened = next.view === "plans" && state.view !== "plans";
   Object.assign(state, next);
+  if (state.view === "plans") {
+    const kept = forPlans(state.filters);
+    if (opened) state.filters = kept;
+    else if (Object.keys(kept).length < Object.keys(state.filters).length) state.view = "overview";
+  }
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(DEFAULTS)) if (state[k] !== v) p.set(k, state[k]);
   for (const [d, name] of Object.entries(state.filters)) p.set(d, name);
@@ -88,14 +97,16 @@ function render() {
   $("by").value = by;
   list(view);
   heading(view);
-  $("overview").hidden = $("sessions").hidden = true;
-  if (!rows.length) {
+  $("overview").hidden = $("sessions").hidden = $("plans").hidden = true;
+  if (rows.length) {
+    curve($("chart"), { ...view, unit: unitFor(from, to), by: by in filters ? "model" : by, slot: by in filters ? slot(cube.ids[by].get(filters[by])) : 1,
+      onRange: (a, z) => go({ range: `${a}-${z}` }) });
+  } else {
     $("chart").innerHTML = `<p class="none">Nothing was used here in this time. <button class="link" data-reset>Show everything from the last 30 days</button></p>`;
-    return;
+    if (state.view !== "plans") return;
   }
-  curve($("chart"), { ...view, unit: unitFor(from, to), by: by in filters ? "model" : by, slot: by in filters ? slot(cube.ids[by].get(filters[by])) : 1,
-    onRange: (a, z) => go({ range: `${a}-${z}` }) });
   $(state.view).hidden = false;
+  if (state.view === "plans") return plans(view);
   if (state.view === "sessions") return sessions(view);
   parts(view);
   accounts(view);
@@ -177,11 +188,13 @@ function parts({ rows, metric, by }) {
     }).join("")}${rest > 0 ? `<div><i class="s8"></i><span>${all.length - KEYS} more</span><b>${format[metric](rest)}</b></div>` : ""}</div>` : `<p class="none">No known price.</p>`}`;
 }
 
-const until = (window) => {
-  if (!window.resetsAt) return window.name.toLowerCase();
-  const date = new Date(window.resetsAt * 1000), soon = date - Date.now() < DAY;
-  return `${window.name.toLowerCase()}, resets ${date.toLocaleString("en-GB", soon ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short" })}`;
+const resetText = ({ resetsAt }) => {
+  if (!resetsAt) return "";
+  const date = new Date(resetsAt * 1000), away = date - Date.now();
+  return `resets ${date.toLocaleString("en-GB", away < DAY ? { hour: "2-digit", minute: "2-digit" }
+    : away < 7 * DAY ? { weekday: "short" } : { day: "numeric", month: "short" })}`;
 };
+const until = (window) => [window.name.toLowerCase(), resetText(window)].filter(Boolean).join(", ");
 
 const ago = (at) => {
   const minutes = Math.round((Date.now() / 1000 - at) / 60);
@@ -213,6 +226,72 @@ function accounts({ rows, metric }) {
           tightest ? `<small${tightest.left < 0.1 ? ` class="low"` : ""}>${percent(tightest.left, 1)} left, ${limits.stale ? `last answer ${ago(limits.fetchedAt)}` : until(tightest)}</small>` : ""}</span><b>${format[metric](v)}</b></button>`;
       }).join("")}${list.length > 2 ? `<button class="link" data-by="account">${list.length - 2} more in ${esc(provider)}</button>` : ""}`;
   }).join("")}${providers.length > 4 ? `<button class="link" data-by="provider">${providers.length - 4} more ${providers.length === 5 ? "provider" : "providers"}</button>` : ""}`;
+}
+
+/** Every subscription by the name the logs give its account, with its limits. Two plans on one email share a name. */
+function subscriptions(recent) {
+  const all = new Map();
+  for (const a of limits) {
+    const name = `${a.logs ?? a.provider}: ${a.account}`;
+    if (!all.has(name)) all.set(name, []);
+    all.get(name).push(a);
+  }
+  const spent = group(cube, recent, "account", "cost").map(([id, v]) => [cube.names.account[id], v]);
+  for (const [name] of spent) if (name.includes("@") && !all.has(name)) all.set(name, []);
+  return [...all].map(([name, reports]) => {
+    // Logs do not always name the account, which is no problem if there is only one.
+    const alone = [...all.keys()].filter((other) => owner(other) === owner(name)).length === 1;
+    const own = spent.filter(([other]) => other === name || (alone && owner(other) === owner(name) && !login(other).includes("@")));
+    return { name, reports, cost: own.reduce((s, [, v]) => s + v, 0) };
+  }).sort((a, b) => b.cost - a.cost);
+}
+
+/** The readings of one limit as [when, share left]. A limit is full again at its reset, even if nobody looked then. */
+function course(report, window, alone) {
+  const points = readings.filter((r) => r.provider === report.provider && r.account === report.account && r.window === window.name
+    && (alone || r.plan === report.plan)).flatMap((r) => r.points).sort((a, b) => a[0] - b[0]);
+  return points.flatMap(([at, left, resetsAt], i) => {
+    const renewed = !window.money && resetsAt && left < 1 && resetsAt < (points[i + 1]?.[0] ?? Date.now() / 1000);
+    return renewed ? [[at * 1000, left], [resetsAt * 1000, 1]] : [[at * 1000, left]];
+  });
+}
+
+const times = (ratio) => `${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}×`;
+const aMonth = (price) => `${format.cost(price).replace(".00", "")} a month`;
+
+/** What each plan's use would cost at API prices against what it costs, and how its limits went. */
+function plans({ rows, metric, from, to }) {
+  const typing = document.activeElement?.dataset.price;
+  if (typing !== undefined && +document.activeElement.value !== (prices[typing] ?? 0)) return; // Not saved yet, so do not draw over it.
+  const month = new Date(startOf(Date.now(), "day")), first = Math.max(cube.start, month.setDate(month.getDate() - 29));
+  const period = first > month ? `since ${momentText(first).split(",")[0]}` : "in the last 30 days";
+  const { provider, account } = state.filters, slot = slots(cube, rows, "account", metric), charts = [];
+  const shown = subscriptions(select(cube, {}, first)).filter(({ name }) => (!provider || owner(name) === provider) && (!account || name === account));
+  const paid = shown.filter(({ name }) => prices[name]);
+  const [used, price] = [paid.reduce((s, p) => s + p.cost, 0), paid.reduce((s, p) => s + prices[p.name], 0)];
+
+  $("plans").innerHTML = `<h2>Plans</h2>${paid.length > 1 ? `<p class="together">Together ${format.cost(used)} of use ${period}, for ${aMonth(price)}.</p>` : ""}${
+    shown.map(({ name, reports, cost }) => {
+      const pays = prices[name], label = login(name).split("@")[0] || "API key", windows = reports.flatMap((r) => r.windows.map((w) => ({ r, w })));
+      const metered = windows.length > 0 && windows.every(({ w }) => w.money);
+      const courses = windows.map(({ r, w }) => (w.left === null ? [] : course(r, w, reports.length === 1)));
+      const start = Math.max(from, Math.min(...courses.flatMap((points) => points.slice(0, 1).map(([at]) => at))));
+      const drawn = Number.isFinite(start) && start < to;
+      const rowsOf = windows.map(({ r, w }, i) => {
+        if (drawn && w.left !== null) charts.push({ points: courses[i], from: start, to, name: w.name });
+        const facts = r.stale ? `last answer ${ago(r.fetchedAt)}` : resetText(w);
+        return `<div${r.stale ? ` class="old" title="${esc(r.problem)}"` : ""}><p><span>${esc(w.name)}${reports.length > 1 ? `, ${esc(r.plan)}` : ""}</span>${facts ? `<small>${facts}</small>` : ""}<b${
+          w.left !== null && w.left < 0.1 ? ` class="low"` : ""}>${w.left === null ? esc(w.money) : `${percent(w.left, 1)} left`}</b></p>${drawn && w.left !== null ? "<div data-level></div>" : ""}</div>`;
+      }).join("");
+      return `<article class="s${slot(cube.ids.account.get(name))}"><div class="worth"><h3 title="${esc(name)}">${esc(label)}</h3><small>${
+        esc([owner(name), ...new Set(reports.map((r) => r.plan).filter(Boolean))].join(", "))}</small>${
+        cost || pays ? `<p><strong>${pays ? times(cost / pays) : format.cost(cost)}</strong><span>${pays ? `${format.cost(cost)} at API prices ${period}, for ${aMonth(pays)}` : `at API prices ${period}`}</span></p>` : ""}${
+        pays || (cost && !metered) ? `<label>You pay $<input type="number" min="0" max="999999" step="any" inputmode="decimal" placeholder="0" data-price="${esc(name)}" value="${pays ?? ""}" aria-label="Dollars a month for ${esc(label)}, ${esc(owner(name))}"> a month</label>` : ""}</div>
+        <div class="levels">${rowsOf || `<p class="none">${checked ? "Its limits are not checked. Turn that on in the settings of the menu bar app." : "Checking its limits"}</p>`}${
+        drawn ? `<div class="scale"><span>${momentText(start)}</span><span>${momentText(to)}</span></div>` : ""}</div></article>`;
+    }).join("") || `<p class="none">${checked ? "No subscription found here." : "Checking limits"}</p>`}`;
+  $("plans").querySelectorAll("[data-level]").forEach((el, i) => levels(el, charts[i]));
+  if (typing !== undefined) [...$("plans").querySelectorAll("[data-price]")].find((el) => el.dataset.price === typing)?.focus();
 }
 
 function numbers({ rows, metric, days }) {
@@ -270,7 +349,13 @@ document.addEventListener("pointerover", (e) => {
   if (dot) { const box = dot.getBoundingClientRect(); showTip(`<span>${dot.dataset.name}</span><strong>${dot.dataset.tip}</strong>`, box.right - 12, box.bottom - 12); }
 });
 document.addEventListener("pointerout", (e) => { if (e.target.closest("[data-tip]")) hideTip(); });
-document.addEventListener("change", (e) => { if ("split" in e.target.dataset) go({ split: e.target.value }); });
+document.addEventListener("change", (e) => {
+  if ("split" in e.target.dataset) go({ split: e.target.value });
+  else if ("price" in e.target.dataset && e.target.reportValidity()) {
+    ask("/price", { method: "POST", body: JSON.stringify({ account: e.target.dataset.price, price: +e.target.value }) })
+      .then((saved) => { prices = saved; render(); }, () => { $("age").textContent = "Could not save. Is tokenburn still running?"; });
+  }
+});
 $("by").onchange = (e) => { whole = false; query = $("find").value = ""; go({ by: e.target.value, filters: {} }); };
 $("find").oninput = (e) => { query = e.target.value.trim(); render(); };
 $("q").oninput = () => { shown = 25; render(); };
@@ -336,7 +421,8 @@ async function refresh() {
 }
 
 /** Limits come from the providers, which can be slow or off, so the page never waits for them. */
-const askLimits = () => ask("/status.json").then((s) => { limits = s.accounts; if (cube) render(); }, () => {});
+const askPlans = () => ask("/plans.json").then((p) => { prices = p.prices; readings = p.history; if (cube) render(); }, () => {});
+const askLimits = () => ask("/status.json").then((s) => { limits = s.accounts; }, () => {}).then(() => { checked = true; return askPlans(); });
 
 $("refresh").onclick = () => { refresh(); askLimits(); };
 setInterval(age, 30000);
@@ -347,5 +433,6 @@ document.addEventListener("visibilitychange", () => {
 if (localStorage.theme) document.documentElement.dataset.theme = localStorage.theme;
 state = read();
 $("by").innerHTML = Object.entries(LISTS).map(([d, label]) => `<option value="${d}">${label}</option>`).join("");
+askPlans();
 askLimits();
 ask("/usage.json").then((raw) => { cube = decode(raw); render(); refresh(); }, () => { $("age").textContent = "No data. Is tokenburn still running?"; });

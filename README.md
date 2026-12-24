@@ -35,7 +35,9 @@ The app is not signed with an Apple certificate yet, so Apple has not checked it
 
 You do this once for each version you download. The app is built for Apple silicon and Intel, but has only been tested on Apple silicon.
 
-Tokenburn sits in the menu bar. Click the total or an account to see more of it, and **Dashboard** to open the dashboard in your browser. The **Cost / Tokens** switch at the bottom changes the panel and the menu bar together. The gear menu sets what the menu bar shows: today, the last hour, the lowest limit left, or only the icon.
+Tokenburn sits in the menu bar. Click the total or an account to see more of it, and **Dashboard** to open the dashboard in your browser. The gear menu sets what the menu bar shows: today, the last hour, the lowest limit left, or only the icon. **Settings** has the choice between cost and tokens, for the panel and the menu bar together.
+
+It can also notify you, once each time, when a limit gets low (you choose at what percentage), will run out before it resets, or is about to reset with half or more unused, and when a saved reset is about to expire.
 
 ## Run it from the source
 
@@ -78,7 +80,7 @@ python3 status.py --on openrouter
 - Nothing is asked until you turn it on. A login then goes only to its own provider.
 - tokenburn never changes or renews a login, reads browser cookies or uses a saved reset.
 - macOS may ask before it lets tokenburn read a login from your keychain.
-- Keys you enter are kept in `~/.config/tokenburn/config.json`, which only you can read.
+- Keys and plan prices you enter are kept in `~/.config/tokenburn/config.json`, which only you can read.
 - AWS Bedrock costs $0.01 for each check, because Amazon charges for it. It is checked every six hours.
 - Many of these provider pages are not official APIs. If one changes, the app shows a problem for it and keeps the others.
 
@@ -88,6 +90,7 @@ python3 status.py --on openrouter
 - Click anything to see only that: a repo, a model, an account, an hour, a weekday. Click it again to undo.
 - Drag across the curve to zoom in, or click a point to open that day.
 - **Sessions** lists the sessions behind the numbers. Click one to see it alone.
+- **Plans** shows how each limit went over time. Type what you pay for a plan to see how many times its price you used.
 - The browser's Back button undoes any change, and every view has its own link.
 
 ## Where the numbers come from
@@ -100,6 +103,7 @@ python3 status.py --on openrouter
 - **Claude Code** logs name no account. tokenburn notes which login is in use each time it runs. Use from before the first note goes to the first login it saw.
 - **Old limits say so.** If a provider refuses a check, the last answer stays, dimmed, with its age. Click the account to see why.
 - **History stays** when a tool deletes an old log. Rows that a tool deletes inside its own database are lost.
+- **Limits over time** are recorded whenever tokenburn checks them, so they start on the day you first run it. If you use omp, its own older record is copied in once.
 
 Usage data stays on your computer, in `~/Library/Application Support/tokenburn` (`~/.local/share/tokenburn` on Linux, `%APPDATA%\tokenburn` on Windows). The server answers only this computer.
 

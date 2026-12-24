@@ -2,8 +2,12 @@ import json
 import os
 import sqlite3
 import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.request
 from contextlib import closing
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +15,8 @@ import collect
 import common
 import limits
 import prices
+import serve
+from limits import history
 from limits.common import (
     OPENER,
     LimitError,
@@ -177,7 +183,87 @@ class Reading(unittest.TestCase):
                 self.assertEqual(len(collect.parse_all()[0]), 1)
 
 
+class LimitHistory(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home, self.path = Path(folder.name), Path(folder.name, "limits.db")
+        omp_homes = patch("limits.history.homes", lambda: [self.home])
+        omp_homes.start()
+        self.addCleanup(omp_homes.stop)
+
+    def record(self, at, left, resets_at, plan="Max"):
+        history.record(self.path, [report("Claude", [window("Week", left, resets_at), window("Balance", money="$5 left")],
+                                          "a@example.com", plan, fetched_at=at)])
+
+    def test_only_changes_are_kept(self):
+        for at, left, resets_at in ((1000, 0.8, 90000), (1300, 0.8, 90000), (1600, 0.8, 90001), (1900, 0.7, 90000),
+                                    (1900, 0.7, 90000), (95000, 0.7, 180000), (96000, 1, 200000), (97000, 1, 201000)):
+            self.record(at, left, resets_at)
+        self.record(1000, 0.5, 90000, "Team")
+        week, team = history.load(self.path)
+        self.assertEqual([p[:2] for p in week["points"]], [(1000, 0.8), (1900, 0.7), (95000, 0.7), (96000, 1)])
+        self.assertEqual((week["account"], week["plan"], week["window"], team["plan"]), ("a@example.com", "Max", "Week", "Team"))
+
+    def test_the_record_omp_kept_is_copied_once_under_our_names(self):
+        with closing(sqlite3.connect(self.home / "agent.db")) as db, db:
+            db.execute("create table usage_history (provider, account_key, email, label, window_label, recorded_at, used_fraction, resets_at)")
+            db.executemany("insert into usage_history values (?, ?, ?, ?, ?, ?, ?, ?)", [
+                ("anthropic", "k1", "a@example.com", "Claude 7 Day", "7 Day", 1000000, 0.25, 9000000),
+                ("anthropic", "k1", "a@example.com", "Claude 7 Day (Fable)", "7 Day", 1000000, 1.2, None),
+                ("openai-codex", "k2", "a@example.com", "5 hours", "5 hours", 1000000, 0.5, None),
+                ("x-litellm", "k3", None, "Key budget", "30d", 1000000, 0.5, None),
+                ("x-litellm", "k3", None, "Credit balance", "balance", 1000000, None, None),
+                ("commandcode", "k4", "a@example.com", "Weekly limit", "Weekly", 1000000, 0.5, None),
+                ("commandcode", "k5", "a@example.com", "Weekly limit", "Weekly", 1100000, 0.1, None)])
+        self.record(2000, 0.5, 9000)
+        self.assertEqual([(r["provider"], r["account"], r["plan"], r["window"], r["points"]) for r in history.load(self.path)], [
+            ("Claude", "a@example.com", "", "Week", [(1000, 0.75, 9000)]),
+            ("Claude", "a@example.com", "", "Week, Fable", [(1000, 0, None)]),
+            ("Claude", "a@example.com", "Max", "Week", [(2000, 0.5, 9000)]),
+            ("Codex", "a@example.com", "", "5 hours", [(1000, 0.5, None)]),
+            ("LiteLLM", "", "", "Key budget", [(1000, 0.5, None)])])
+
+    def test_an_omp_record_in_another_form_is_left_alone(self):
+        with closing(sqlite3.connect(self.home / "agent.db")) as db, db:
+            db.execute("create table usage_history (provider, share)")
+        self.assertEqual(history.load(self.path), [])
+
+
+class PlanPrices(unittest.TestCase):
+    def test_a_price_is_saved_only_if_it_is_one_and_only_for_this_computer(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), serve.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def send(body, **headers):
+            asked = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/price", body.encode(), headers)
+            try:
+                with urllib.request.urlopen(asked) as answer:
+                    return json.load(answer)
+            except urllib.error.HTTPError as error:
+                with error:
+                    return error.code
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(common, "CONFIG", Path(folder, "config.json")):
+            common.save_config({"limits": ["claude"]})
+            self.assertEqual(send('{"account": "Claude: a", "price": 200}'), {"Claude: a": 200})
+            self.assertEqual(send('{"account": "Codex: a", "price": 19.5}'), {"Claude: a": 200, "Codex: a": 19.5})
+            for bad in ("", "[]", "{}", '{"account": 1, "price": 1}', '{"account": "a", "price": "1"}', '{"account": "a", "price": -1}',
+                        '{"account": "a", "price": NaN}', '{"account": "a", "price": true}'):
+                self.assertEqual(send(bad), 400, bad)
+            self.assertEqual(send('{"account": "a", "price": 1}', Origin="https://example.com"), 403)
+            self.assertEqual(send('{"account": "Codex: a", "price": 0}'), {"Claude: a": 200})
+            self.assertEqual(common.config(), {"limits": ["claude"], "prices": {"Claude: a": 200}})
+
+
 class Limits(unittest.TestCase):
+    def setUp(self):
+        omp_homes = patch("limits.history.homes", list)
+        omp_homes.start()
+        self.addCleanup(omp_homes.stop)
+
     def source(self, answer):
         def fetch():
             if isinstance(answer, Exception):

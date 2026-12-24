@@ -1,5 +1,5 @@
 // SVG charts. Each draws into an element and reports clicks; none of them hold state.
-import { bucketText, buckets, esc, format, locate, next, short, tickText } from "./data.js";
+import { bucketText, buckets, esc, format, locate, momentText, next, percent, short, tickText } from "./data.js";
 
 const tip = document.getElementById("tip");
 
@@ -130,6 +130,26 @@ export function ring(left, size, width, slot) {
   const r = (size - width) / 2, around = 2 * Math.PI * r;
   return `<svg class="donut" width="${size}" height="${size}" aria-hidden="true"><circle class="track" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${width}"/>${
     left > 0 ? `<circle class="s${slot}" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${width}" stroke-linecap="round" stroke-dasharray="${left * around} ${around}"/>` : ""}</svg>`;
+}
+
+/** How much of a limit was left: points are [when, share left], oldest first. It keeps its level between readings. */
+export function levels(el, { points, from, to, name }) {
+  const W = el.clientWidth, H = 60, x = (t) => ((t - from) / (to - from)) * W, y = (v) => H - 1.5 - v * (H - 3);
+  const before = points.findLast(([t]) => t <= from), inside = points.filter(([t]) => t > from && t < to);
+  const seen = before ? [[from, before[1]], ...inside] : inside;
+  if (!seen.length) {
+    el.innerHTML = `<p class="none">No readings from this time.</p>`;
+    return;
+  }
+  const line = `${seen.map(([t, v], i) => (i ? `H${x(t)}V${y(v)}` : `M${x(t)} ${y(v)}`)).join("")}H${W}`;
+  el.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="${esc(name)}: ${percent(seen.at(-1)[1], 1)} left at the end, ${
+    percent(Math.min(...seen.map(([, v]) => v)), 1)} at the lowest"><path class="fill" d="${line}V${H}H${x(seen[0][0])}Z"/><path class="line" d="${line}"/></svg>`;
+  el.onpointermove = (e) => {
+    const t = from + ((e.clientX - el.getBoundingClientRect().left) / W) * (to - from), at = seen.findLast(([when]) => when <= t);
+    if (at) showTip(`<span>${momentText(t)}</span><strong>${percent(at[1], 1)} left</strong>`, e.clientX, e.clientY);
+    else hideTip();
+  };
+  el.onpointerleave = hideTip;
 }
 
 function byName(cube, rows, metric, dim) {

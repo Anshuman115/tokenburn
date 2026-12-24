@@ -12,12 +12,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 from common import DATA, config, save, save_config, setting
 
+from . import history
 from .common import LimitError, RateLimited
 
 SOURCES = {source.id: source
            for module in pkgutil.iter_modules(__path__) if module.name != "common"
            for source in getattr(importlib.import_module(f"{__name__}.{module.name}"), "SOURCES", ())}
 CACHE = DATA / "limits.json"
+HISTORY = "limits.db"
 FRESH = 300  # Seconds before a failed check is tried again. Doubles each time.
 OLD = 1800  # Seconds until an answer that should have been replaced is shown as old.
 
@@ -74,6 +76,7 @@ def read(now=None, force=False):
     with ThreadPoolExecutor(8) as pool:
         answers = list(pool.map(lambda s: check(s, cache.get(s.id, {}), now), sources))
     save_cache({s.id: a for s, a in zip(sources, answers)})
+    history.record(DATA / HISTORY, [r for a in answers for r in a["reports"]])
     reports, seen = [], set()
     for source, answer in sorted(zip(sources, answers), key=lambda pair: pair[0].id != "omp"):
         # omp and the provider's own tool can hold the same login. Within one source, the same email twice is two plans.

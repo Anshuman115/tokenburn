@@ -7,8 +7,9 @@ from contextlib import suppress
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
+import limits
 from collect import collect
-from common import DATA, HERE
+from common import DATA, HERE, config, save_config
 from status import status
 
 collecting = threading.Lock()
@@ -48,18 +49,38 @@ class Handler(SimpleHTTPRequestHandler):
             with checking:
                 body = json.dumps(status()).encode()
             self.send_json(body)
+        elif self.path == "/plans.json":
+            self.send_json(json.dumps({"prices": config().get("prices", {}),
+                                       "history": limits.history.load(DATA / limits.HISTORY)}).encode())
         else:
             super().do_GET()
 
     def do_POST(self):
         if not self.local():
             return
-        if self.path != "/refresh":
+        if self.path == "/refresh":
+            with collecting:
+                collect()
+            self.send_json((DATA / "usage.json").read_bytes())
+        elif self.path == "/price":
+            self.save_price()
+        else:
             self.send_error(404)
+
+    def save_price(self):
+        """What the person pays for a plan each month. 0 forgets it."""
+        try:
+            asked = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 10000)))
+            account, price = asked["account"], asked["price"]
+        except (ValueError, KeyError, TypeError):
+            account = price = None
+        if not isinstance(account, str) or type(price) not in (int, float) or not 0 <= price < 1e6:
+            self.send_error(400)
             return
-        with collecting:
-            collect()
-        self.send_json((DATA / "usage.json").read_bytes())
+        value = config()
+        value["prices"] = {k: v for k, v in {**value.get("prices", {}), account: price}.items() if v}
+        save_config(value)
+        self.send_json(json.dumps(value["prices"]).encode())
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache")

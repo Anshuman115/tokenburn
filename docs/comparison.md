@@ -97,6 +97,5 @@ Reddit blocked full page reads, so these points come from search previews of the
 ## What we can still pick up
 
 1. A release signed by Apple, so nobody has to click Open Anyway.
-2. A chart of each limit over time (Quotio, codeburn).
-3. Reading only the new end of a growing log (agentsview).
-4. A tray app for Windows and Linux. The dashboard already works there in principle, but it has only been tested on macOS.
+2. Reading only the new end of a growing log (agentsview).
+3. A tray app for Windows and Linux. The dashboard already works there in principle, but it has only been tested on macOS.

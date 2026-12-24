@@ -19,7 +19,7 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "tokenbur
 
 
 def config():
-    """{"limits": [enabled sources], "settings": {NAME: value}}"""
+    """{"limits": [enabled sources], "settings": {NAME: value}, "prices": {"Claude: me@example.com": dollars a month}}"""
     try:
         return json.loads(CONFIG.read_text())
     except FileNotFoundError:

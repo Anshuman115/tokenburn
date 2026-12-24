@@ -211,6 +211,7 @@ def omp_root(path, logs):
     return path, chain, cwd
 
 
+@cache
 def omp_home(path):
     return Path(re.split(r"[\\/]sessions[\\/]", path, maxsplit=1)[0])
 
