@@ -13,6 +13,11 @@ It reads the logs your tools already write. There is no sign-up and no telemetry
 </picture>
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/plans-dark.jpg">
+  <img src="docs/plans-light.jpg" alt="The Plans view: for each account, how many times the price of its plan was used, and a chart of how much was left of each limit over the last 30 days">
+</picture>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/panel-dark.jpg">
   <img src="docs/panel-light.jpg" alt="The menu bar panel three times: closed, with one account open, and with today open">
 </picture>
