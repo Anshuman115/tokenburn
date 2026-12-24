@@ -37,7 +37,9 @@ private struct General: View {
     @AppStorage(Alerts.earlySetting) private var early = Alerts.Rules().early
     @AppStorage(Alerts.unusedSetting) private var unused = Alerts.Rules().unused
     @State private var atLogin = SMAppService.mainApp.status == .enabled
+    @State private var asking = false
     @State private var blocked = false
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         Section {
@@ -48,11 +50,20 @@ private struct General: View {
                 atLogin = SMAppService.mainApp.status == .enabled
             }))
             Toggle(isOn: Binding(get: { alerts }, set: { wanted in
-                if wanted { Task { blocked = !(await Alerts.turnOn()) } } else { alerts = false }
+                guard wanted else { alerts = false; return }
+                // macOS refuses a second request while its banner is open.
+                guard !asking else { return }
+                (asking, blocked) = (true, false)
+                Task { blocked = !(await Alerts.turnOn()); asking = false }
             })) {
                 Text("Notify me")
-                Text(blocked ? "Allow notifications for Tokenburn in System Settings first"
-                             : "When a limit gets low, or a saved reset expires within a day")
+                if !alerts, asking || blocked {
+                    Text(asking ? "Waiting for you to allow notifications in the macOS banner"
+                                : "Allow notifications for Tokenburn in System Settings first")
+                    Button("Open System Settings") { openURL(Alerts.permission) }.buttonStyle(.link).font(.system(size: 11))
+                } else {
+                    Text("When a limit gets low, or a saved reset expires within a day")
+                }
             }
             if alerts {
                 Picker("Low means under", selection: $low) {

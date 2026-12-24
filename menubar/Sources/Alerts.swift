@@ -6,6 +6,7 @@ import UserNotifications
 enum Alerts {
     static let setting = "alerts", lowSetting = "alertsLow", earlySetting = "alertsEarly", unusedSetting = "alertsUnused"
     static let day: TimeInterval = 86400
+    static let permission = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "")")!
 
     struct Rules {
         /// Percent left.
