@@ -27,7 +27,7 @@ from limits.common import (
     window,
 )
 from readers import READERS, codex, omp
-from status import add_costs
+from status import add_burn
 
 RATES = {"m": {"input": 1, "output": 10, "read": 0.1, "write": 2, "write_1h": 4, "long_over": 1000,
                "long": {"input": 2, "output": 15, "read": 0.2, "write": 4, "write_1h": 8}}}
@@ -211,10 +211,10 @@ class Limits(unittest.TestCase):
 
     def test_one_account_is_not_given_the_cost_of_another_login(self):
         only = report("Codex", [], "a@example.com", logs="openai-codex")
-        costs = {"a@example.com": 1, "b@example.com": 2, "unknown account": 4}
-        providers = add_costs([only], {"openai-codex": costs, "codex": {"API key": 8}, "bifrost": {"API key": 16}})
-        self.assertEqual(only["todayCost"], 5)
-        self.assertEqual(providers, [{"name": "Bifrost", "cost": 16}, {"name": "Codex", "cost": 15}])
+        used = {"a@example.com": [1, 10], "b@example.com": [2, 20], "unknown account": [4, 40]}
+        providers = add_burn([only], {"openai-codex": used, "codex": {"API key": [8, 80]}, "bifrost": {"API key": [16, 5]}})
+        self.assertEqual((only["todayCost"], only["todayTokens"]), (5, 50))
+        self.assertEqual(providers, [{"name": "Bifrost", "cost": 16, "tokens": 5}, {"name": "Codex", "cost": 15, "tokens": 150}])
 
     def test_an_unknown_error_never_shows_its_text(self):
         self.assertNotIn("secret", limits.check(self.source(KeyError("secret")), {}, 0)["error"])

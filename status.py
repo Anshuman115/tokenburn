@@ -4,7 +4,7 @@ import json
 import os
 import sys
 import time
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import datetime
 
 import limits
@@ -33,45 +33,54 @@ def recent_logs(since):
 def burn(now):
     since = now - 24 * HOUR
     midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-    hours, today, last_hour, accounts = [0] * 24, [0, 0], [0, 0], defaultdict(dict)
-    repos, models = Counter(), Counter()
+    hours, today, last_hour = [[0, 0] for _ in range(24)], [0, 0], [0, 0]
+    repos, models, accounts = defaultdict(lambda: [0, 0]), defaultdict(lambda: [0, 0]), defaultdict(dict)
     for when, _, provider, account, model, repo, _, tokens, cost in count_requests(recent_logs(since), since)[0]:
-        amount = sum(cost), sum(tokens)
-        hours[min(int((when - since) // HOUR), 23)] += amount[0]
-        for total, start in ((today, midnight), (last_hour, now - HOUR)):
-            if when >= start:
-                total[0] += amount[0]
-                total[1] += amount[1]
+        spent, used = sum(cost), sum(tokens)
+        totals = [hours[min(int((when - since) // HOUR), 23)]]
+        if when >= now - HOUR:
+            totals.append(last_hour)
         if when >= midnight:
-            accounts[provider][account] = accounts[provider].get(account, 0) + amount[0]
-            repos[repo] += amount[0]
-            models[model] += amount[0]
-    top = [[{"name": name, "cost": cost} for name, cost in total.most_common(3) if cost] for total in (repos, models)]
+            totals += today, accounts[provider].setdefault(account, [0, 0]), repos[repo], models[model]
+        for total in totals:
+            total[0] += spent
+            total[1] += used
     return {"todayCost": today[0], "todayTokens": today[1], "hourCost": last_hour[0], "hourTokens": last_hour[1],
-            "hours": hours, "repos": top[0], "models": top[1]}, accounts
+            "hours": [cost for cost, _ in hours], "hoursTokens": [tokens for _, tokens in hours],
+            "repos": named(repos), "models": named(models)}, accounts
 
 
-def add_costs(reports, burned):
-    """Put today's cost beside each limit. Returns today's cost of every provider, highest first."""
+def named(totals):
+    """Highest cost first."""
+    return [{"name": name, "cost": cost, "tokens": tokens}
+            for name, (cost, tokens) in sorted(totals.items(), key=lambda item: item[1], reverse=True)]
+
+
+def add_burn(reports, burned):
+    """Put today's cost and tokens beside each limit. Returns those of every provider, highest cost first."""
     names = {r["logs"]: r["provider"] for r in reports}
     for r in reports:
-        costs = burned.get(r["logs"], {})
+        used = burned.get(r["logs"], {})
         alone = sum(other["logs"] == r["logs"] for other in reports) == 1
         # Logs do not always name the account, which is no problem if there is only one.
-        r["todayCost"] = None if r["logs"] is None else sum(
-            cost for account, cost in costs.items() if account == r["account"] or (alone and "@" not in account))
+        own = [amount for account, amount in used.items() if account == r["account"] or (alone and "@" not in account)]
+        for place, key in enumerate(("todayCost", "todayTokens")):
+            r[key] = None if r["logs"] is None else sum(amount[place] for amount in own)
         r["logs"] = r["logs"] and provider_name(r["logs"])  # The name the dashboard uses.
-    providers = Counter()
-    for id, costs in burned.items():
-        providers[names.get(id) or provider_name(id)] += sum(costs.values())
-    return [{"name": name, "cost": cost} for name, cost in providers.most_common()]
+    providers = defaultdict(lambda: [0, 0])
+    for id, used in burned.items():
+        total = providers[names.get(id) or provider_name(id)]
+        for cost, tokens in used.values():
+            total[0] += cost
+            total[1] += tokens
+    return named(providers)
 
 
 def status(force=False):
     now = time.time()
     out, burned = burn(now)
     reports, problems = limits.read(now, force)
-    providers = add_costs(reports, burned)
+    providers = add_burn(reports, burned)
     return {**out, "generated": now, "providers": providers, "accounts": reports, "problems": problems}
 
 

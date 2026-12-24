@@ -29,7 +29,7 @@ The app is not signed with an Apple certificate yet, so macOS blocks it the firs
 
 You do this once for each version you install. The app is built for Apple silicon and Intel, but has only been tested on Apple silicon.
 
-Tokenburn sits in the menu bar. Click the total or an account to see more of it, and **Dashboard** to open the dashboard in your browser.
+Tokenburn sits in the menu bar. Click the total or an account to see more of it, and **Dashboard** to open the dashboard in your browser. The **Cost / Tokens** switch at the bottom changes the panel and the menu bar together. The gear menu sets what the menu bar shows: today, the last hour, the lowest limit left, or only the icon.
 
 ## Run it from the source
 

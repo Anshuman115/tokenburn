@@ -27,6 +27,7 @@ struct Status: Decodable, Sendable {
         let windows: [Window]
         let resets: [Reset]
         let todayCost: Double?
+        let todayTokens: Double?
 
         var name: String { account.isEmpty ? provider : String(account.prefix { $0 != "@" }) }
         var lowest: Double? { windows.compactMap(\.left).min() }
@@ -42,6 +43,7 @@ struct Status: Decodable, Sendable {
     struct Named: Decodable, Sendable {
         let name: String
         let cost: Double
+        let tokens: Double
     }
 
     struct Problem: Decodable, Sendable {
@@ -54,26 +56,29 @@ struct Status: Decodable, Sendable {
     let todayTokens: Double
     let hourCost: Double
     let hourTokens: Double
+    /// Cost, then tokens, for each of the last 24 hours.
     let hours: [Double]
-    /// What cost the most today.
+    let hoursTokens: [Double]
+    /// Used today, highest cost first.
     let repos: [Named]
     let models: [Named]
-    /// Today's cost of every provider, highest first.
     let providers: [Named]
     let accounts: [Account]
     let problems: [Problem]
 
     /// Every provider with limits. The one that cost the most today comes first.
-    var groups: [(name: String, cost: Double?, accounts: [Account])] {
-        let costs = Dictionary(uniqueKeysWithValues: providers.map { ($0.name, $0.cost) })
+    var groups: [(name: String, used: Named?, accounts: [Account])] {
+        let used = Dictionary(uniqueKeysWithValues: providers.map { ($0.name, $0) })
         return Dictionary(grouping: accounts, by: \.provider)
-            .map { ($0.key, costs[$0.key] ?? ($0.value.contains { $0.todayCost != nil } ? 0 : nil), $0.value) }
-            .sorted { ($0.1 ?? 0, $1.0) > ($1.1 ?? 0, $0.0) }
+            .map { name, accounts in
+                (name, used[name] ?? (accounts.contains { $0.todayCost != nil } ? Named(name: name, cost: 0, tokens: 0) : nil), accounts)
+            }
+            .sorted { ($0.1?.cost ?? 0, $1.0) > ($1.1?.cost ?? 0, $0.0) }
     }
 
     /// Providers used today whose limits are not checked.
     var unchecked: [Named] {
-        providers.filter { provider in provider.cost > 0 && !accounts.contains { $0.provider == provider.name } }
+        providers.filter { provider in !accounts.contains { $0.provider == provider.name } }
     }
 
     /// Lowest first. A budget with no fixed length is not a subscription running out, so it is left out.

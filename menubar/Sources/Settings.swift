@@ -32,16 +32,14 @@ struct SettingsView: View {
 }
 
 private struct General: View {
-    @AppStorage("title") private var title = BarTitle.today
     @AppStorage(Alerts.setting) private var alerts = false
     @State private var atLogin = SMAppService.mainApp.status == .enabled
     @State private var blocked = false
 
     var body: some View {
         Section {
-            Picker("Show in menu bar", selection: $title) {
-                ForEach(BarTitle.allCases, id: \.self) { Text($0.label) }
-            }
+            BarTitlePicker()
+            UnitPicker()
             Toggle("Open at login", isOn: Binding(get: { atLogin }, set: { wanted in
                 try? wanted ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
                 atLogin = SMAppService.mainApp.status == .enabled

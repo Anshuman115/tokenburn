@@ -45,13 +45,14 @@ struct Panel: View {
     let feed: Feed
     var now = Date.now
     @State var open: String?
+    @AppStorage("unit") private var unit = Unit.cost
     @Environment(\.openURL) private var openURL
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let status = feed.status {
-                Opening(id: "today", open: $open) { TodayLine(status: status) } more: { TodayMore(status: status) }
+                Opening(id: "today", open: $open) { TodayLine(status: status, unit: unit) } more: { TodayMore(status: status, unit: unit) }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                 // A menu taller than the screen cannot be used, so a long list scrolls.
@@ -73,35 +74,34 @@ struct Panel: View {
     }
 
     private func providers(_ status: Status) -> some View {
-        VStack(spacing: 8) {
+        let unchecked = unit.rows(status.unchecked)
+        return VStack(spacing: 8) {
             ForEach(Array(status.groups.enumerated()), id: \.offset) { place, group in
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text(group.name).font(.system(size: 13, weight: .semibold))
                         Spacer()
-                        if let cost = group.cost {
-                            Text(Format.dollars(cost)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
-                                .help("Burned today, at API prices")
+                        if let used = group.used {
+                            Text(unit.text(used.cost, used.tokens)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                                .help(unit == .cost ? "Burned today, at API prices" : "Tokens used today")
                         }
                     }
                     ForEach(Array(group.accounts.enumerated()), id: \.offset) { index, account in
                         Opening(id: "\(group.name) \(index)", open: $open) {
                             AccountLine(account: account, now: now, color: color(group.name, place))
                         } more: {
-                            AccountMore(account: account, now: now, color: color(group.name, place))
+                            AccountMore(account: account, now: now, color: color(group.name, place), unit: unit)
                         }
                     }
                 }
                 .modifier(Card())
             }
-            if !status.unchecked.isEmpty {
-                Facts(title: "Also used today", rows: status.unchecked.map { ($0.name, Format.dollars($0.cost)) }).modifier(Card())
-            }
+            if !unchecked.isEmpty { Facts(title: "Also used today", rows: unchecked).modifier(Card()) }
         }
     }
 
     private var footer: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Button("Dashboard") {
                 Task {
                     await feed.startDashboard()
@@ -110,9 +110,11 @@ struct Panel: View {
             }
             .buttonStyle(.plain)
             .fontWeight(.semibold)
-            Spacer()
+            .fixedSize()
+            UnitPicker().pickerStyle(.segmented).labelsHidden().controlSize(.mini).fixedSize()
+            Spacer(minLength: 0)
             if let status = feed.status {
-                Text(status.generated.formatted(date: .omitted, time: .shortened)).foregroundStyle(.secondary).help("Costs were read at this time. An account says so if its limits are older.")
+                Text(status.generated.formatted(date: .omitted, time: .shortened)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(.secondary).help("Usage was read at this time. An account says so if its limits are older.")
             }
             Button { Task { await feed.refresh(force: true) } } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(.plain)
@@ -120,6 +122,7 @@ struct Panel: View {
                 .help("Refresh")
                 .accessibilityLabel("Refresh")
             Menu {
+                BarTitlePicker()
                 Button("Settings…") {
                     NSApp.activate()
                     openSettings()
@@ -187,23 +190,24 @@ private struct Card: ViewModifier {
 
 private struct TodayLine: View {
     let status: Status
+    let unit: Unit
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(Format.dollars(status.todayCost)).font(.system(size: 30, weight: .semibold)).tracking(-0.8)
-                Text("today").foregroundStyle(.secondary)
+                Text(unit.text(status.todayCost, status.todayTokens)).font(.system(size: 30, weight: .semibold)).tracking(-0.8)
+                Text(unit == .cost ? "today" : "tokens today").foregroundStyle(.secondary)
                 Spacer()
-                Text(Format.dollars(status.hourCost)).fontWeight(.semibold)
+                Text(unit.text(status.hourCost, status.hourTokens)).fontWeight(.semibold)
                 Text("last hour").foregroundStyle(.secondary)
             }
             .font(.system(size: 12))
             .monospacedDigit()
-            Chart(Array(status.hours.enumerated()), id: \.offset) { hour, cost in
-                AreaMark(x: .value("Hour", hour), y: .value("Cost", cost))
+            Chart(Array((unit == .cost ? status.hours : status.hoursTokens).enumerated()), id: \.offset) { hour, used in
+                AreaMark(x: .value("Hour", hour), y: .value(unit.label, used))
                     .foregroundStyle(.linearGradient(colors: [.blue.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom))
                     .interpolationMethod(.monotone)
-                LineMark(x: .value("Hour", hour), y: .value("Cost", cost))
+                LineMark(x: .value("Hour", hour), y: .value(unit.label, used))
                     .foregroundStyle(.blue)
                     .interpolationMethod(.monotone)
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
@@ -213,19 +217,22 @@ private struct TodayLine: View {
             .chartYAxis(.hidden)
             .frame(height: 36)
             .help("The last 24 hours")
-            .accessibilityLabel("Cost for each of the last 24 hours")
+            .accessibilityLabel("\(unit.label) for each of the last 24 hours")
         }
     }
 }
 
 private struct TodayMore: View {
     let status: Status
+    let unit: Unit
 
     var body: some View {
+        let (repos, models, other) = (unit.rows(status.repos).prefix(3), unit.rows(status.models).prefix(3), unit.other)
         VStack(alignment: .leading, spacing: 14) {
-            Facts(rows: [("Tokens today", Format.tokens(status.todayTokens)), ("Tokens in the last hour", Format.tokens(status.hourTokens))])
-            if !status.repos.isEmpty { Facts(title: "Repos today", rows: status.repos.map { ($0.name, Format.dollars($0.cost)) }) }
-            if !status.models.isEmpty { Facts(title: "Models today", rows: status.models.map { ($0.name, Format.dollars($0.cost)) }) }
+            Facts(rows: [("\(other.label) today", other.text(status.todayCost, status.todayTokens)),
+                         ("\(other.label) in the last hour", other.text(status.hourCost, status.hourTokens))])
+            if !repos.isEmpty { Facts(title: "Repos today", rows: Array(repos)) }
+            if !models.isEmpty { Facts(title: "Models today", rows: Array(models)) }
         }
     }
 }
@@ -325,6 +332,7 @@ private struct AccountMore: View {
     let account: Status.Account
     let now: Date
     let color: Color
+    let unit: Unit
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -350,7 +358,7 @@ private struct AccountMore: View {
     private var facts: [(name: String, value: String)] {
         var out: [(name: String, value: String)] = []
         if account.account.contains("@") { out.append(("Account", account.account)) }
-        if let cost = account.todayCost { out.append(("Burned today", Format.dollars(cost))) }
+        if let cost = account.todayCost, let tokens = account.todayTokens { out.append(("Burned today", unit.text(cost, tokens))) }
         let plan = "\(account.provider) \(account.plan)".trimmingCharacters(in: .whitespaces)
         if plan != account.name { out.append(("Plan", plan)) }
         out.append(("Last answer", now.timeIntervalSince(account.fetchedAt) < 60 ? "just now" : "\(Format.span(to: now, from: account.fetchedAt)) ago"))
