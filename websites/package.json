@@ -1,0 +1,25 @@
+{
+  "name": "tokenburn-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npm run facts && vite",
+    "facts": "node scripts/facts.mjs",
+    "check": "tsc --noEmit",
+    "build": "npm run facts && tsc --noEmit && vite build && vite build --ssr src/server.tsx --outDir .prerender --emptyOutDir && node scripts/prerender.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
