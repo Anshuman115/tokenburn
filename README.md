@@ -21,13 +21,19 @@ It reads the logs your tools already write. There is no sign-up and no telemetry
 
 **[Download Tokenburn for Mac](https://github.com/Anshuman115/tokenburn/releases/latest)** (macOS 14 or later). Open the file and drag Tokenburn to Applications. Nothing else to install: the app brings its own Python.
 
-The app is not signed with an Apple certificate yet, so macOS blocks it the first time:
+Or install it with one line in Terminal, which also updates an older version:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Anshuman115/tokenburn/main/install.sh | sh
+```
+
+The app is not signed with an Apple certificate yet, so Apple has not checked it. Installed with the line above, it opens without a warning, because files downloaded in Terminal do not get the mark that makes macOS block them. You can read [the script](install.sh) first. If you downloaded it in a browser, macOS blocks it the first time:
 
 1. Open Tokenburn, then close the warning with **Done**.
 2. Open **System Settings > Privacy & Security** and scroll down to Security.
 3. Click **Open Anyway** next to Tokenburn and confirm.
 
-You do this once for each version you install. The app is built for Apple silicon and Intel, but has only been tested on Apple silicon.
+You do this once for each version you download. The app is built for Apple silicon and Intel, but has only been tested on Apple silicon.
 
 Tokenburn sits in the menu bar. Click the total or an account to see more of it, and **Dashboard** to open the dashboard in your browser. The **Cost / Tokens** switch at the bottom changes the panel and the menu bar together. The gear menu sets what the menu bar shows: today, the last hour, the lowest limit left, or only the icon.
 
