@@ -1,0 +1,6 @@
+{
+  "name": "tokenburn",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "tokenburn.anshuman115.in", "custom_domain": true }],
+  "assets": { "directory": "./dist" }
+}
