@@ -7,6 +7,8 @@ See what your AI coding tools use, what it would cost, and how much of each plan
 
 It reads the logs your tools already write. There is no sign-up and no telemetry. [How it compares](docs/comparison.md) with ten popular projects.
 
+**Website:** [tokenburn.anshuman115.in](https://tokenburn.anshuman115.in)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.jpg">
   <img src="docs/dashboard-light.jpg" alt="The dashboard: a list of repos with their cost, a curve of the last 30 days, models, accounts under their provider with what is left of each limit, and time of day">
